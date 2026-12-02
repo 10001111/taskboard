@@ -1,0 +1,8 @@
+<!-- Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="whale">
+  <circle cx="32" cy="32" r="32" fill="#d9ecfb"/>
+  <path d="M12 38 Q14 24 32 24 Q48 24 50 36 L56 30 L56 44 L50 40 Q46 50 30 50 Q14 50 12 38 Z" fill="#3d7fc4"/>
+  <path d="M16 42 Q30 48 46 42 Q40 48 30 48 Q20 48 16 42 Z" fill="#cfe3f6"/>
+  <circle cx="24" cy="34" r="2.4" fill="#fff"/><circle cx="24" cy="34" r="1.2" fill="#1d3550"/>
+  <path d="M30 22 Q30 14 26 12 M30 22 Q30 14 34 12" stroke="#7fb6e8" stroke-width="2" fill="none" stroke-linecap="round"/>
+</svg>

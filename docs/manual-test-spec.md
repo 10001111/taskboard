@@ -116,6 +116,8 @@ This part builds what every later part uses. Do it in order.
   safe to re-run).
 - [ ] **Do:** the same for `05_profiles.sql` (a picture and a name for every account).
 - **Expect:** no error. The tree has `public.profiles` (RLS **on**), with one row each for Alice and Bob.
+- [ ] **Do:** the same for `06_avatar_presets.sql` (the drawn pictures).
+- **Expect:** no error. `public.profiles` has a new column `avatar_preset`. Run it a second time: still no error.
 
 ### S-04 Connect the website (Project Overview → Copy .env line)
 
@@ -503,14 +505,19 @@ The website signs users in against the same `auth.users` table this page manages
 
 ### AU-09 A profile: picture and name, protected by RLS
 
-- [ ] **Website:** as Alice, click her name in the top bar → **Your profile**. Upload a picture (any photo), change
-  the name to `Alice Example` → **Save name**.
-- **Expect:** the picture and the new name appear in the top bar at once, and stay after a reload.
-- [ ] **Do:** Table Editor → `public.profiles`. **Expect:** Alice's row has `display_name` = `Alice Example`, and
-  `avatar` holds bytes (bytea) with `avatar_type` = `image/jpeg`: the browser made it a 256 × 256 JPEG first.
+- [ ] **Website:** as Alice, click her name in the top bar → **Your profile**. **Expect:** no **Upload a picture**
+  button, and a note that Alice and Bob can only use the drawings. Click the **owl**, change the name to
+  `Alice Example` → **Save name**.
+- **Expect:** the owl and the new name appear in the top bar at once, and stay after a reload.
+- [ ] **Website:** sign out, **Create account** `erin@example.com` / `erin-practice-1`, open **Your profile** and
+  upload a picture (any photo). **Expect:** it shows in the top bar. Only Erin can see it.
+- [ ] **Do:** Table Editor → `public.profiles`. **Expect:** Alice's row has `display_name` = `Alice Example`,
+  `avatar_preset` = `owl` and no `avatar`; Erin's row has `avatar` bytes (bytea) with `avatar_type` = `image/jpeg`
+  (the browser made it a 256 × 256 JPEG first).
 - [ ] **Do:** SQL Editor, Run as **authenticated user = Bob**: `SELECT user_id, display_name FROM public.profiles;`
-- **Expect:** only Bob's row: RLS hides Alice's profile from him.
-- [ ] **Do:** Table Editor → set Alice's `avatar_type` to `image/gif`. **Expect:** refused by a CHECK constraint.
+- **Expect:** only Bob's row: RLS hides Alice's and Erin's profiles from him.
+- [ ] **Do:** Table Editor → set Erin's `avatar_type` to `image/gif`. **Expect:** refused by a CHECK constraint.
+  Set Alice's `avatar_preset` to `dragon`. **Expect:** refused too (`profiles_avatar_preset_check`).
 
 ### AU-10 Change an email on the website, see it in PgVault
 

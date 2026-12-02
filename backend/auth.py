@@ -27,9 +27,11 @@ def _check(email: str, password: str) -> str:
     return email
 
 
-def sign_up(email: str, password: str) -> dict:
+def sign_up(email: str, password: str, max_accounts: int | None = None) -> dict:
     email = _check(email, password)
     with db.as_owner() as conn:
+        if max_accounts and conn.execute("SELECT count(*) AS n FROM auth.users").fetchone()["n"] >= max_accounts:
+            raise AuthError("The public site has as many accounts as it can hold. Use Alice or Bob instead.")
         row = conn.execute(
             "INSERT INTO auth.users (email, encrypted_password) "
             "VALUES (%s, extensions.crypt(%s, extensions.gen_salt('bf'))) "

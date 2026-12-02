@@ -29,12 +29,29 @@ cache.init(settings.redis_url)
 FRONTEND = config.ROOT / "frontend"
 app = Flask(__name__, static_folder=str(FRONTEND), static_url_path="")
 app.secret_key = settings.secret_key
-app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
+# Online the site is served over HTTPS only, so the session cookie may never travel over plain HTTP.
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=config.online())
 log = logging.getLogger("taskboard")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 
 # --- helpers -----------------------------------------------------------------------------------
+
+@app.after_request
+def security_headers(response):
+    """Headers that make a copied or faked page harder to build on top of this one, and scripts harder to inject:
+    no other site may show this one in a frame (so nobody can wrap it in a look-alike), only this site's own
+    scripts run, and the browser never guesses a file's type."""
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
+    )
+    return response
+
 
 def signed_in(view):
     """Only for signed-in users; everyone else gets 401."""
@@ -64,6 +81,9 @@ def query_cancelled(exc):
 def database_not_upgraded(exc):
     # The board needs the columns that database/04_kanban_upgrade.sql adds (status, position, description, due_at).
     log.error("database not upgraded: %s", str(exc).splitlines()[0] if str(exc) else "")
+    if "avatar_preset" in str(exc):
+        return jsonify(error="The database needs the drawn-pictures upgrade: run database/06_avatar_presets.sql in "
+                             "PgVault's SQL Editor (as the owner), then reload this page."), 500
     return jsonify(error="The database needs the Kanban upgrade: run database/04_kanban_upgrade.sql in "
                          "PgVault's SQL Editor (as the owner), then press Refresh."), 500
 
@@ -98,6 +118,11 @@ def auth_error(exc):
     return jsonify(error=str(exc)), 400
 
 
+@app.errorhandler(profiles.NotAllowed)
+def not_allowed(exc):
+    return jsonify(error=str(exc)), 403
+
+
 # --- pages ---------------------------------------------------------------------------------------
 
 @app.get("/")
@@ -111,7 +136,7 @@ def index():
 @app.get("/api/health")
 def health():
     info = db.ping()
-    return jsonify(ok=True, redis=cache.enabled(), **info)
+    return jsonify(ok=True, redis=cache.enabled(), online=config.online(), **info)
 
 
 @app.get("/api/announcements")
@@ -122,6 +147,8 @@ def announcements():
 @app.post("/api/slow")
 def slow():
     """Testing aid for PgVault's Server and Logs pages: holds one database query open for a few seconds."""
+    if config.online():  # on the public site anyone could use it to tie up the database
+        raise profiles.NotAllowed("The slow query is a testing tool for your own computer; it's off on the public site.")
     try:
         seconds = int(body().get("seconds", 15))
     except (TypeError, ValueError):
@@ -141,7 +168,7 @@ def stats():
 @app.post("/api/signup")
 def signup():
     data = body()
-    user = auth.sign_up(data.get("email", ""), data.get("password", ""))
+    user = auth.sign_up(data.get("email", ""), data.get("password", ""), settings.max_accounts)
     session.clear()
     session["user_id"], session["email"] = user["id"], user["email"]
     return jsonify(user), 201
@@ -280,6 +307,13 @@ def put_avatar():
         raise ValueError("A picture is at most 512 KB.")
     return jsonify(profiles.set_avatar(session["user_id"], session["email"],
                                       request.get_data(cache=False), request.content_type))
+
+
+@app.put("/api/profile/avatar-preset")
+@signed_in
+def put_avatar_preset():
+    """Use one of the drawn pictures: {"preset": "fox"}."""
+    return jsonify(profiles.set_preset(session["user_id"], session["email"], body().get("preset")))
 
 
 @app.delete("/api/profile/avatar")

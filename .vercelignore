@@ -1,0 +1,7 @@
+# Not needed on Vercel
+.env
+.venv/
+tests/
+docs/
+__pycache__/
+*.pyc

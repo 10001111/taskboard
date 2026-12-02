@@ -1,0 +1,9 @@
+<!-- Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="rocket">
+  <circle cx="32" cy="32" r="32" fill="#ffe3e0"/>
+  <path d="M32 10 Q44 20 42 40 L22 40 Q20 20 32 10 Z" fill="#eef1f5"/>
+  <circle cx="32" cy="26" r="5" fill="#3d7fc4"/><circle cx="32" cy="26" r="2.5" fill="#bfe0ff"/>
+  <path d="M22 32 L15 44 L23 41 Z M42 32 L49 44 L41 41 Z" fill="#e0564b"/>
+  <path d="M26 40 L38 40 L36 46 L28 46 Z" fill="#9aa5b1"/>
+  <path d="M28 47 Q32 58 36 47 Z" fill="#f2a93b"/>
+</svg>

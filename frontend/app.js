@@ -252,8 +252,12 @@ async function loadPracticeHint() {
 
 // --- your profile: picture, name and email -----------------------------------------------------------
 
+const PRESETS = ["fox", "owl", "cat", "whale", "robot", "cactus", "planet", "rocket"];
+
 function avatarContent(holder, profile) {
-  if (profile.has_avatar) {
+  if (profile.avatar_preset) {
+    holder.replaceChildren(el("img", { src: `/avatars/${profile.avatar_preset}.svg`, alt: "" }));
+  } else if (profile.has_avatar) {
     holder.replaceChildren(el("img", { src: `/api/profile/avatar?v=${profile.version}`, alt: "" }));
   } else {
     holder.textContent = (profile.display_name || profile.email || "?").charAt(0);
@@ -266,7 +270,33 @@ function showWho(profile) {
   $("who-email").textContent = profile.display_name ? profile.email : "";
   avatarContent($("avatar"), profile);
   avatarContent($("profile-avatar"), profile);
-  $("avatar-remove").hidden = !profile.has_avatar;
+  $("avatar-remove").hidden = !(profile.has_avatar || profile.avatar_preset);
+  // Alice and Bob: drawn pictures only. On the public site their name, email and password are locked too.
+  $("upload-label").hidden = $("upload-note").hidden = Boolean(profile.practice);
+  $("practice-picture-note").hidden = !profile.practice;
+  $("locked-note").hidden = !profile.locked;
+  for (const id of ["name-form", "email-form", "password-form"]) {
+    const form = $(id);
+    form.setAttribute("aria-disabled", String(Boolean(profile.locked)));
+    for (const control of form.querySelectorAll("input, button")) control.disabled = Boolean(profile.locked);
+  }
+  for (const button of document.querySelectorAll(".preset")) {
+    button.setAttribute("aria-pressed", String(button.dataset.preset === profile.avatar_preset));
+  }
+}
+
+for (const name of PRESETS) {
+  const button = el("button", { type: "button", class: "preset", "data-preset": name, "aria-pressed": "false",
+    "aria-label": `Use the ${name} drawing` }, el("img", { src: `/avatars/${name}.svg`, alt: "" }));
+  button.addEventListener("click", async () => {
+    try {
+      showWho(await api("PUT", "/api/profile/avatar-preset", { preset: name }));
+      sayProfile(`Picture changed to the ${name} drawing.`);
+    } catch (error) {
+      sayProfile(error.message, true);
+    }
+  });
+  $("presets").append(button);
 }
 
 async function loadProfile() {
@@ -724,6 +754,7 @@ async function start() {
       `Backend OK · database ${health.database} · PostgreSQL ${health.server_version}` +
       (health.redis ? " · Redis on" : " · Redis off");
     $("health-dot").className = "dot ok";
+    $("tools").hidden = Boolean(health.online);  // the slow query is off on the public site
     if (health.redis) {
       const stats = await api("GET", "/api/stats");
       $("visits").textContent = `Page visits counted in Redis (key taskboard:visits): ${stats.visits}`;

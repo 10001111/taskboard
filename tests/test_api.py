@@ -376,3 +376,64 @@ def test_a_normal_accounts_password_is_never_saved(client):
     finally:
         with website.db.as_owner() as conn:
             conn.execute("DELETE FROM auth.users WHERE email = %s", [email])
+
+
+# --- drawn pictures (database/06_avatar_presets.sql) and the public site (TASKBOARD_ONLINE=1) ---------------
+
+def test_any_account_can_use_a_drawn_picture(client):
+    with new_account(client):
+        chosen = client.put("/api/profile/avatar-preset", json={"preset": "fox"}).get_json()
+        assert chosen["avatar_preset"] == "fox" and chosen["has_avatar"] is False and chosen["practice"] is False
+        assert client.put("/api/profile/avatar-preset", json={"preset": "../app"}).status_code == 400
+        uploaded = client.put("/api/profile/avatar", data=PNG, content_type="image/png").get_json()
+        assert uploaded["has_avatar"] is True and uploaded["avatar_preset"] is None  # one picture at a time
+        assert client.delete("/api/profile/avatar").get_json()["avatar_preset"] is None
+
+
+def test_practice_accounts_only_get_drawn_pictures(client):
+    sign_in_as(client, "bob")
+    before = client.get("/api/profile").get_json()
+    assert before["practice"] is True
+    try:
+        refused = client.put("/api/profile/avatar", data=PNG, content_type="image/png")
+        assert refused.status_code == 403 and "drawn" in refused.get_json()["error"]
+        assert client.put("/api/profile/avatar-preset", json={"preset": "owl"}).get_json()["avatar_preset"] == "owl"
+    finally:
+        with website.db.as_owner() as conn:  # put Bob's picture back as it was
+            conn.execute("UPDATE public.profiles p SET avatar_preset = %s FROM auth.users u "
+                         "WHERE u.id = p.user_id AND u.raw_user_meta_data->>'practice' = 'bob'",
+                         [before["avatar_preset"]])
+
+
+def test_public_site_locks_the_practice_accounts(client, monkeypatch):
+    monkeypatch.setenv("TASKBOARD_ONLINE", "1")
+    assert client.get("/api/health").get_json()["online"] is True
+    assert client.post("/api/slow", json={"seconds": 1}).status_code == 403
+    email, password = practice("bob")
+    sign_in(client, email, password)
+    profile = client.get("/api/profile").get_json()
+    assert profile["locked"] is True
+    assert client.patch("/api/profile", json={"display_name": "Rude name"}).status_code == 403
+    assert client.post("/api/profile/email", json={"email": "taken-over@example.com", "password": password}).status_code == 403
+    assert client.post("/api/profile/password", json={
+        "current_password": password, "new_password": "locked-out-1", "new_password_again": "locked-out-1",
+    }).status_code == 403
+    assert client.put("/api/profile/avatar-preset", json={"preset": profile["avatar_preset"] or "cat"}).status_code == 200
+    sign_in(client, email, password)  # nothing changed
+    with new_account(client):  # people's own accounts keep every change
+        assert client.get("/api/profile").get_json()["locked"] is False
+        assert client.patch("/api/profile", json={"display_name": "Mine"}).status_code == 200
+
+
+def test_account_limit(client):
+    with website.db.as_owner() as conn:
+        count = conn.execute("SELECT count(*) AS n FROM auth.users").fetchone()["n"]
+    with pytest.raises(website.auth.AuthError, match="as many accounts"):
+        website.auth.sign_up(f"test-{uuid.uuid4().hex[:8]}@example.com", "long-enough-1", max_accounts=count)
+
+
+def test_security_headers(client):
+    page = client.get("/")
+    assert page.headers["X-Frame-Options"] == "DENY"
+    assert "frame-ancestors 'none'" in page.headers["Content-Security-Policy"]
+    assert client.get("/avatars/fox.svg").status_code == 200

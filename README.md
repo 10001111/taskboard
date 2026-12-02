@@ -29,6 +29,9 @@ Taskboard is a to-do list with accounts:
   page's practice-user hint always shows Alice's and Bob's current email and password, even after someone changes
   them. (The database keeps only a scrambled hash, so for these two practice accounts the website saves a readable
   copy whenever someone changes the password or signs in. Never give them a real password.)
+- **Drawn pictures:** eight drawings anyone can pick as their picture. Alice and Bob are shared practice accounts,
+  so their picture can only be a drawing: nobody can give them an offensive photo or a real person's face. A photo
+  you upload to your own account is seen only by you.
 - A **Testing tools** card holds a database query open for 20 seconds, so PgVault's Server, Logs and Locks views
   have something of the website's to show (and cancel).
 - Each user sees **only their own** lists. The database enforces this with Row Level Security (RLS), the same
@@ -40,11 +43,13 @@ Taskboard is a to-do list with accounts:
 example-website/
 ├── README.md                 ← you are here
 ├── requirements.txt          ← the Python packages the backend needs
+├── vercel.json · api/index.py ← how Vercel runs the same backend online (see "Online" below)
 ├── .env.example              ← copy to .env and fill in (the database address, a secret key)
 ├── frontend/                 ← what runs in your browser: HTML, CSS, JavaScript
 │   ├── index.html            ← the page
 │   ├── styles.css            ← how it looks
-│   └── app.js                ← what it does: calls the backend's /api/... with fetch()
+│   ├── app.js                ← what it does: calls the backend's /api/... with fetch()
+│   └── avatars/              ← the eight drawn pictures (SVG)
 ├── backend/                  ← what runs on your computer: Python + Flask
 │   ├── app.py                ← web layer: routes (URLs) → JSON answers; serves the frontend
 │   ├── auth.py               ← sign up / sign in against auth.users (the table PgVault's Authentication page shows)
@@ -54,11 +59,13 @@ example-website/
 │   ├── cache.py              ← optional Redis (a visit counter and a 60-second cache)
 │   └── config.py             ← reads .env
 ├── database/                 ← SQL you run in PgVault's SQL Editor
+│   ├── 00_online_setup.sql   ← ONLINE databases only: what PgVault's Setup does, for hosts with no superuser
 │   ├── 01_schema.sql         ← tables, grants and RLS policies
 │   ├── 02_seed.sql           ← sample data: Alice, Bob, their lists and tasks
 │   ├── 03_practice_queries.sql ← queries to try with "Run as"
 │   ├── 04_kanban_upgrade.sql ← the board's columns (status, position, description, due_at) and a trigger
-│   └── 05_profiles.sql       ← public.profiles (name, picture) with RLS; marks the practice accounts
+│   ├── 05_profiles.sql       ← public.profiles (name, picture) with RLS; marks the practice accounts
+│   └── 06_avatar_presets.sql ← the drawn pictures (profiles.avatar_preset)
 ├── tests/test_api.py         ← automatic checks of the API and of RLS
 └── docs/
     ├── architecture.md           ← frontend, backend, database, explained for beginners
@@ -87,8 +94,8 @@ The full version, with what you should see at each step, is part 1 of
    storage). Enter the superuser password. This creates `auth.users`, `auth.uid()` and the roles `anon`,
    `authenticated`, `service_role`.
 3. **Create the tables.** SQL Editor → open `database/01_schema.sql`, paste it, **Run**. Then the same for
-   `database/02_seed.sql`, then `database/04_kanban_upgrade.sql` and `database/05_profiles.sql`. (Set up before
-   these existed? Run only the ones you haven't, then restart the website. Each is safe to run twice.)
+   `database/02_seed.sql`, then `database/04_kanban_upgrade.sql`, `database/05_profiles.sql` and
+   `database/06_avatar_presets.sql`. (Set up before these existed? Run only the ones you haven't, then restart the website. Each is safe to run twice.)
 4. **Connect the website.** Project Overview → **Copy .env line**. In this folder, copy `.env.example` to `.env`,
    paste the line over the `DATABASE_URL=` line, and replace `YOUR_PASSWORD` with your database user's password.
    Make a `SECRET_KEY`:
@@ -116,9 +123,36 @@ The full version, with what you should see at each step, is part 1 of
    .\.venv\Scripts\python -m pytest tests -v
    ```
 
+## Online (Vercel)
+
+The same code runs as a public website on Vercel, against a PostgreSQL database on the internet (Neon). Vercel
+calls `api/index.py`, which loads the same Flask app. Online mode is switched on with `TASKBOARD_ONLINE=1`:
+
+| On your computer | Online (`TASKBOARD_ONLINE=1`) |
+|---|---|
+| Everything on the profile card can change | Alice's and Bob's name, email and password are locked (anyone can use those accounts) |
+| Testing tools card (the 20-second slow query) | Hidden, and `/api/slow` refuses: anyone could tie up the database with it |
+| Session cookie over plain HTTP | Session cookie over HTTPS only (`Secure`) |
+| Any number of accounts | At most 500 (`MAX_ACCOUNTS`), so the free database can't be filled up |
+
+Everywhere: Alice and Bob may only use drawn pictures, and every page is sent with headers that stop other sites
+from showing it in a frame (a look-alike can't wrap the real site) and only let this site's own scripts run.
+
+Setting it up, once:
+
+1. **The database.** In Vercel, open the project → **Storage** → **Create Database** → **Neon** (free). Vercel adds
+   `DATABASE_URL` and `DATABASE_URL_UNPOOLED` to the project by itself; the website uses the unpooled one.
+2. **The tables.** PgVault's Setup needs a superuser, which Neon doesn't give, so run
+   `database/00_online_setup.sql` first instead, as the owner (`neondb_owner`), then 01, 02, 04, 05 and 06.
+   You can do this from PgVault: add the Neon server (its host, `neondb_owner` and password from Neon's
+   **Connect** box), open the database, and use the SQL Editor as on your computer.
+3. **The secret key.** Project → **Settings** → **Environment Variables**: `SECRET_KEY` = a long random value
+   (`python -c "import secrets; print(secrets.token_hex(32))"`), and `TASKBOARD_ONLINE` = `1`. Then **Redeploy**.
+
 ## Safety
 
-- Everything stays on your computer: the website listens on `127.0.0.1` only.
+- On your computer, the website listens on `127.0.0.1` only. The online copy is a separate website with its own
+  database: nothing on your computer is reachable from the internet.
 - `.env` holds your database password, and `.gitignore` keeps it out of git. Never paste it into chat, issues or
   screenshots.
 - The practice passwords in `02_seed.sql` are for throw-away practice data only.

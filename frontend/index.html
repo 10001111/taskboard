@@ -93,17 +93,25 @@
         </button>
       </div>
       <p id="profile-message" class="message" role="status" aria-live="polite"></p>
+      <p id="locked-note" class="message" hidden>This is the public site: Alice's and Bob's name, email and password
+        are shared by everyone, so they can't be changed here. Make your own account to try those.</p>
       <div class="profile-grid">
         <div class="profile-picture">
           <span id="profile-avatar" class="avatar avatar-xl" aria-hidden="true"></span>
           <div class="field">
             <span class="field-label" id="picture-label">Picture</span>
             <div class="row">
-              <label class="btn" for="avatar-file">Upload a picture</label>
+              <label id="upload-label" class="btn" for="avatar-file">Upload a picture</label>
               <input id="avatar-file" class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" aria-labelledby="picture-label">
               <button type="button" id="avatar-remove" class="btn-danger">Remove</button>
             </div>
-            <p class="muted small">PNG, JPEG or WebP. It's cropped to a square and made small (256 × 256) before it's sent.</p>
+            <p id="upload-note" class="muted small">PNG, JPEG or WebP. It's cropped to a square and made small (256 × 256)
+              before it's sent. Only you can see it.</p>
+            <p id="practice-picture-note" class="muted small" hidden>Alice and Bob are shared practice accounts, so their
+              picture can only be one of these drawings: nobody can give them an offensive picture or a real person's face.</p>
+            <div id="presets" class="presets" role="group" aria-labelledby="presets-label">
+              <span id="presets-label" class="visually-hidden">Drawn pictures</span>
+            </div>
           </div>
         </div>
         <form id="name-form" class="field">
@@ -205,7 +213,7 @@
         <ul id="news" class="news"></ul>
       </section>
 
-      <section class="card" aria-labelledby="tools-title">
+      <section id="tools" class="card" aria-labelledby="tools-title">
         <h2 id="tools-title">Testing tools</h2>
         <p class="muted small">For PgVault's Server page (Activity tab) and Logs page (Connections tab): this holds one
           database query open, as the role <code>anon</code>, under the application name

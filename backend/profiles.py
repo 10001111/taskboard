@@ -9,7 +9,16 @@ browser can't take over the account by changing its email.
 import psycopg
 
 import auth
+import config
 import db
+
+
+class NotAllowed(Exception):
+    """A change the website refuses for this account (answered with 403)."""
+
+
+# The drawn pictures in frontend/avatars/<name>.svg (database/06_avatar_presets.sql has the same list).
+PRESETS = ("fox", "owl", "cat", "whale", "robot", "cactus", "planet", "rocket")
 
 MAX_NAME = 60
 MAX_AVATAR = 512 * 1024  # bytes; the table has the same CHECK
@@ -56,6 +65,22 @@ def remember_practice_password(user_id: str, password: str) -> None:
         _remember_practice_password(conn, user_id, password)
 
 
+def _practice(user_id: str) -> str | None:
+    """"alice" or "bob" for the two shared practice accounts (05_profiles.sql marks them), else None."""
+    with db.as_owner() as conn:
+        row = conn.execute("SELECT raw_user_meta_data->>'practice' AS mark FROM auth.users WHERE id = %s",
+                           [user_id]).fetchone()
+    return row["mark"] if row and row["mark"] in PRACTICE_PASSWORDS else None
+
+
+def _refuse_if_locked(user_id: str) -> None:
+    """On the public site, nobody may change a practice account's name, email or password: anyone can sign in to
+    them, so one visitor could otherwise lock the next one out or rename the account to something offensive."""
+    if config.online() and _practice(user_id):
+        raise NotAllowed("On the public site, Alice's and Bob's name, email and password can't be changed: they're "
+                         "shared by everyone. Make your own account to try it.")
+
+
 def _ensure(conn) -> None:
     """Accounts made after 05_profiles.sql get their profile row the first time it's needed."""
     conn.execute("INSERT INTO public.profiles (user_id) VALUES (DEFAULT) ON CONFLICT (user_id) DO NOTHING")
@@ -65,10 +90,12 @@ def get(user_id: str, email: str) -> dict:
     with db.as_role("authenticated", user_id) as conn:
         _ensure(conn)
         row = conn.execute(
-            "SELECT display_name, avatar IS NOT NULL AS has_avatar, "
+            "SELECT display_name, avatar IS NOT NULL AS has_avatar, avatar_preset, "
             "floor(extract(epoch FROM updated_at))::bigint AS version FROM public.profiles"
         ).fetchone()
-    return {"email": email, **row}
+    practice = _practice(user_id) is not None
+    # practice: only drawn pictures; locked: name, email and password can't change (public site only)
+    return {"email": email, **row, "practice": practice, "locked": practice and config.online()}
 
 
 def set_name(user_id: str, email: str, name) -> dict:
@@ -77,6 +104,7 @@ def set_name(user_id: str, email: str, name) -> dict:
     name = name.strip()
     if len(name) > MAX_NAME:
         raise ValueError(f"A name has at most {MAX_NAME} characters.")
+    _refuse_if_locked(user_id)
     with db.as_role("authenticated", user_id) as conn:
         _ensure(conn)
         conn.execute("UPDATE public.profiles SET display_name = %s, updated_at = now()", [name])
@@ -93,17 +121,32 @@ def set_avatar(user_id: str, email: str, data: bytes, content_type: str) -> dict
         raise ValueError("A picture is at most 512 KB.")
     if not SIGNATURES[content_type](data):
         raise ValueError("That file isn't the kind of picture it says it is.")
+    if _practice(user_id):
+        raise NotAllowed("Alice and Bob are shared practice accounts, so their picture can only be one of the drawn "
+                         "pictures. Make your own account to upload a photo.")
     with db.as_role("authenticated", user_id) as conn:
         _ensure(conn)
-        conn.execute("UPDATE public.profiles SET avatar = %s, avatar_type = %s, updated_at = now()",
-                     [data, content_type])
+        conn.execute("UPDATE public.profiles SET avatar = %s, avatar_type = %s, avatar_preset = NULL, "
+                     "updated_at = now()", [data, content_type])
+    return get(user_id, email)
+
+
+def set_preset(user_id: str, email: str, preset) -> dict:
+    """Use one of the website's drawn pictures. Every account may; for Alice and Bob it's the only kind."""
+    if preset not in PRESETS:
+        raise ValueError("Pick one of the drawn pictures.")
+    with db.as_role("authenticated", user_id) as conn:
+        _ensure(conn)
+        conn.execute("UPDATE public.profiles SET avatar = NULL, avatar_type = NULL, avatar_preset = %s, "
+                     "updated_at = now()", [preset])
     return get(user_id, email)
 
 
 def clear_avatar(user_id: str, email: str) -> dict:
     with db.as_role("authenticated", user_id) as conn:
         _ensure(conn)
-        conn.execute("UPDATE public.profiles SET avatar = NULL, avatar_type = NULL, updated_at = now()")
+        conn.execute("UPDATE public.profiles SET avatar = NULL, avatar_type = NULL, avatar_preset = NULL, "
+                     "updated_at = now()")
     return get(user_id, email)
 
 
@@ -120,6 +163,7 @@ def change_email(user_id: str, new_email, password) -> str:
     new_email = new_email.strip().lower()
     if not auth.EMAIL.match(new_email):
         raise auth.AuthError("Enter an email address such as you@example.com.")
+    _refuse_if_locked(user_id)
     try:
         with db.as_owner() as conn:
             row = conn.execute(
@@ -150,6 +194,7 @@ def change_password(user_id: str, current, new, again=None) -> None:
         raise auth.AuthError(f"Use a new password of at most {MAX_PASSWORD_BYTES} bytes (bcrypt's limit).")
     if new == current:
         raise auth.AuthError("The new password is the same as the current one.")
+    _refuse_if_locked(user_id)
     with db.as_owner() as conn:
         row = conn.execute(
             "UPDATE auth.users SET encrypted_password = extensions.crypt(%s, extensions.gen_salt('bf')), "

@@ -1,0 +1,9 @@
+<!-- Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="cat">
+  <circle cx="32" cy="32" r="32" fill="#dff1e6"/>
+  <path d="M17 18 L26 26 L17 30 Z M47 18 L38 26 L47 30 Z" fill="#7c7f87"/>
+  <circle cx="32" cy="36" r="16" fill="#9a9da5"/>
+  <ellipse cx="26" cy="33" rx="2.6" ry="3.4" fill="#2b2b2b"/><ellipse cx="38" cy="33" rx="2.6" ry="3.4" fill="#2b2b2b"/>
+  <path d="M30 40 L34 40 L32 42.5 Z" fill="#f08aa0"/>
+  <path d="M18 41 L26 42 M18 45 L26 44 M46 41 L38 42 M46 45 L38 44" stroke="#5d6067" stroke-width="1.5"/>
+</svg>

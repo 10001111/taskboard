@@ -88,6 +88,7 @@ answer is wrong, look in `board.py`. When the database refuses something, look a
 | `GET /api/profile` · `PATCH /api/profile` | signed in | Your profile; change your name (`display_name`) |
 | `POST /api/profile/email` | signed in | Change your sign-in email: `{"email", "password"}` (your current password) |
 | `POST /api/profile/password` | signed in | Change your password: `{"current_password", "new_password", "new_password_again"}`. The new one must be 8 characters to 72 bytes and differ from the current one |
+| `PUT /api/profile/avatar-preset` | signed in | Use one of the drawn pictures: `{"preset": "fox"}` (fox, owl, cat, whale, robot, cactus, planet, rocket). For Alice and Bob it's the only kind of picture; an upload answers 403 |
 | `GET` · `PUT` · `DELETE /api/profile/avatar` | signed in | Your picture: get it, replace it (the body is the image, PNG, JPEG or WebP, at most 512 KB; its first bytes must match its type), remove it |
 | `GET /api/stats` | anyone | The visit count (only with Redis) |
 | `POST /api/slow` | anyone | Testing aid: holds one query open for up to 25 seconds, so PgVault's Server and Logs pages can see and cancel it |
@@ -212,6 +213,20 @@ still matches the hash. Every other account's password exists only as the hash.
 
 PgVault's Authentication page uses the same `extensions.crypt(..., gen_salt('bf'))`, so users added there can sign
 in to the website, and the page's **Ban** button (which sets `banned_until`) locks a user out of the website.
+
+## Online: the same code on Vercel
+
+`api/index.py` is the only extra file: Vercel runs it as a serverless function, it imports `backend/app.py`, and
+`vercel.json` sends every address to it, so the pages and the `/api/...` routes come from the same Flask app as on
+your computer. Each request may start a fresh copy of the function, which is why nothing lives in memory between
+requests: who is signed in is in the signed cookie, everything else is in PostgreSQL.
+
+The database is Neon. PgVault's Setup can't run there (it needs a superuser), so `database/00_online_setup.sql`
+makes the same roles, `auth.users`, `auth.uid()` and pgcrypto as the database owner. With `TASKBOARD_ONLINE=1`
+the backend locks Alice's and Bob's name, email and password (anyone can sign in to them), turns the slow query
+off, sends the session cookie over HTTPS only and stops new accounts at `MAX_ACCOUNTS` (500). Every response,
+online or not, carries `X-Frame-Options: DENY` and a Content-Security-Policy (`frame-ancestors 'none'`,
+`script-src 'self'`), so no other site can wrap the real one in a frame and no injected script can run.
 
 ## What a production site would do differently
 
