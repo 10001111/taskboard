@@ -65,7 +65,8 @@ example-website/
 │   ├── 03_practice_queries.sql ← queries to try with "Run as"
 │   ├── 04_kanban_upgrade.sql ← the board's columns (status, position, description, due_at) and a trigger
 │   ├── 05_profiles.sql       ← public.profiles (name, picture) with RLS; marks the practice accounts
-│   └── 06_avatar_presets.sql ← the drawn pictures (profiles.avatar_preset)
+│   ├── 06_avatar_presets.sql ← the drawn pictures (profiles.avatar_preset)
+│   └── move_to_online.ps1    ← copies this computer's data to an empty online database
 ├── tests/test_api.py         ← automatic checks of the API and of RLS
 └── docs/
     ├── architecture.md           ← frontend, backend, database, explained for beginners
@@ -146,6 +147,10 @@ Setting it up, once:
    `database/00_online_setup.sql` first instead, as the owner (`neondb_owner`), then 01, 02, 04, 05 and 06.
    You can do this from PgVault: add the Neon server (its host, `neondb_owner` and password from Neon's
    **Connect** box), open the database, and use the SQL Editor as on your computer.
+   **Or move your computer's data there instead**: `.\database\move_to_online.ps1 -Target
+   "postgresql://neondb_owner@<host>/neondb"` builds the same tables (00, 01, 04, 05, 06) in an empty online
+   database and copies every account, list, task and profile. It asks for the online password itself, never saves
+   it, and only reads your computer's database.
 3. **The secret key.** Project → **Settings** → **Environment Variables**: `SECRET_KEY` = a long random value
    (`python -c "import secrets; print(secrets.token_hex(32))"`), and `TASKBOARD_ONLINE` = `1`. Then **Redeploy**.
 

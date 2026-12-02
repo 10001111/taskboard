@@ -285,13 +285,14 @@ def test_email_change_needs_the_password_and_a_free_email(client):
 
 def test_practice_hint_follows_an_email_change(client):
     """The sign-in page's practice hint reads the current emails, so it updates when Alice changes hers."""
-    before = sign_in_as(client, "alice")
-    assert {"email": before, "password": "alice-practice"} in client.get("/api/practice-users").get_json()
+    before, password = practice("alice")  # whatever Alice's password is now (the hint shows it)
+    sign_in(client, before, password)
+    assert {"email": before, "password": password} in client.get("/api/practice-users").get_json()
     new = f"alice-{uuid.uuid4().hex[:6]}@example.com"
     try:
-        assert client.post("/api/profile/email", json={"email": new, "password": "alice-practice"}).status_code == 200
+        assert client.post("/api/profile/email", json={"email": new, "password": password}).status_code == 200
         hint = client.get("/api/practice-users").get_json()
-        assert {"email": new, "password": "alice-practice"} in hint
+        assert {"email": new, "password": password} in hint
         assert all(u["email"] != before for u in hint)
     finally:
         with website.db.as_owner() as conn:  # put Alice's email back as it was
