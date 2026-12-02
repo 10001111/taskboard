@@ -1,0 +1,9 @@
+# Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy.
+# The website's Python packages. Install with:  python -m pip install -r requirements.txt
+flask>=3.0          # the web framework: routes, sessions, serving the frontend files
+psycopg[binary]>=3.2  # the PostgreSQL driver (the same one PgVault uses)
+python-dotenv>=1.0  # reads the .env file
+
+# Optional:
+# redis>=5          # only if you set REDIS_URL in .env (see backend/cache.py)
+# pytest>=8         # only to run tests/test_api.py

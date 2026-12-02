@@ -1,0 +1,32 @@
+Taskboard (example-website)
+
+Copyright (c) 2026 10001111. All rights reserved.
+
+Taskboard, including its source code, database scripts, documentation, design, images and name (the
+"Software"), is proprietary and is owned by the copyright holder, 10001111.
+
+Being able to see the Software (for example, because you were invited to its GitHub repository) does not give
+anyone a license or any other right to it. Without the copyright holder's prior written permission, you may not:
+
+  - copy, reproduce or mirror the Software, in whole or in part, except as stated below;
+  - modify it, translate it or make works based on it;
+  - publish, distribute, sublicense, sell, rent or lease it, or make it available to anyone, including through
+    any website, app store, hosting service, template gallery or code-sharing platform;
+  - run it, or anything made from it, as a public website or service;
+  - present it, or anything made from it, as your own work, or use its name, look or design in a way that makes
+    people think a copy or imitation comes from, or is approved by, the copyright holder.
+
+If the repository is ever made public, the only exception is what GitHub's Terms of Service require of every
+public repository: GitHub users may view it on GitHub and fork it on GitHub. Such a fork stays under these same
+terms: it gives no right to use, change, publish or run the Software outside GitHub.
+
+The official source is https://github.com/10001111. A copy found anywhere else, or a website that looks like
+this one, does not come from the copyright holder. Report it there, by opening an issue.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+
+The third-party packages listed in requirements.txt (such as Flask and psycopg) belong to their own authors and
+keep their own licenses. They are not part of the Software and are not included in this repository.

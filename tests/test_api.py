@@ -1,0 +1,378 @@
+# Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy.
+"""Checks that the website and its Row Level Security work, through the real API and a real database.
+
+Run (from the example-website folder):
+    python -m pip install pytest
+    python -m pytest tests -v
+
+It uses the database in your .env (DATABASE_URL) with the sample data from database/02_seed.sql and the
+Kanban upgrade from database/04_kanban_upgrade.sql, and it cleans up after itself: the accounts it creates are
+deleted at the end. Skipped if .env isn't set up. Set TASKBOARD_TEST_DATABASE_URL to test another database.
+"""
+import os
+import sys
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+if os.environ.get("TASKBOARD_TEST_DATABASE_URL"):
+    os.environ["DATABASE_URL"] = os.environ["TASKBOARD_TEST_DATABASE_URL"]  # wins over .env (load_dotenv won't override)
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+
+try:
+    import app as website  # noqa: E402  (reads .env when imported)
+except Exception as exc:  # config.SettingsError, or no database
+    pytest.skip(f"the website can't start: {exc}", allow_module_level=True)
+
+
+@pytest.fixture()
+def client():
+    website.app.config.update(TESTING=True)
+    return website.app.test_client()
+
+
+def sign_in(client, email, password):
+    answer = client.post("/api/signin", json={"email": email, "password": password})
+    assert answer.status_code == 200, answer.get_json()
+
+
+def practice(name: str) -> tuple[str, str]:
+    """A practice account's CURRENT email and its practice password. The emails can change on the website's
+    Profile card (05_profiles.sql marks the accounts), so the tests look them up instead of assuming the seed's."""
+    with website.db.as_owner() as conn:
+        row = conn.execute(
+            "SELECT email, raw_user_meta_data->>'practice_password' AS saved, encrypted_password FROM auth.users "
+            "WHERE raw_user_meta_data->>'practice' = %s OR email = %s ORDER BY (raw_user_meta_data ? 'practice') DESC LIMIT 1",
+            [name, f"{name}@example.com"],
+        ).fetchone()
+        for password in (row and row["saved"], f"{name}-practice"):
+            if row and password and conn.execute("SELECT %s = extensions.crypt(%s, %s) AS ok", [
+                    row["encrypted_password"], password, row["encrypted_password"]]).fetchone()["ok"]:
+                return row["email"], password
+    pytest.skip(f"the practice account {name!r} is missing or its password is unknown")
+
+
+def sign_in_as(client, name: str) -> str:
+    email, password = practice(name)
+    sign_in(client, email, password)
+    return email
+
+
+def test_health(client):
+    answer = client.get("/api/health").get_json()
+    assert answer["ok"] is True
+
+
+def test_anyone_reads_announcements(client):
+    assert len(client.get("/api/announcements").get_json()) >= 1
+
+
+def test_board_needs_sign_in(client):
+    assert client.get("/api/board").status_code == 401
+
+
+def test_wrong_password_is_refused(client):
+    answer = client.post("/api/signin", json={"email": practice("alice")[0], "password": "not-her-password"})
+    assert answer.status_code == 400
+
+
+def test_each_user_sees_only_their_own_lists(client):
+    sign_in_as(client, "alice")
+    alice = {l["name"] for l in client.get("/api/board").get_json()}
+    client.post("/api/signout")
+    sign_in_as(client, "bob")
+    bob = {l["name"] for l in client.get("/api/board").get_json()}
+    assert "Homework" in alice and "Homework" not in bob
+    assert "Garage band" in bob and "Garage band" not in alice
+
+
+def test_cannot_touch_someone_elses_task(client):
+    sign_in_as(client, "bob")
+    bobs_task = client.get("/api/board").get_json()[0]["tasks"][0]["id"]
+    client.post("/api/signout")
+    sign_in_as(client, "alice")
+    assert client.patch(f"/api/tasks/{bobs_task}", json={"done": True}).status_code == 404
+    assert client.delete(f"/api/tasks/{bobs_task}").status_code == 404
+
+
+def test_cannot_add_a_task_to_someone_elses_list(client):
+    sign_in_as(client, "bob")
+    bobs_list = client.get("/api/board").get_json()[0]["id"]
+    client.post("/api/signout")
+    sign_in_as(client, "alice")
+    assert client.post("/api/tasks", json={"list_id": bobs_list, "title": "Sneaky"}).status_code == 404
+
+
+def test_sign_up_then_make_a_list_and_a_task(client):
+    email = f"test-{uuid.uuid4().hex[:8]}@example.com"
+    try:
+        assert client.post("/api/signup", json={"email": email, "password": "long-enough-1"}).status_code == 201
+        made = client.post("/api/lists", json={"name": "Test list"}).get_json()
+        task = client.post("/api/tasks", json={"list_id": made["id"], "title": "Test task", "priority": "high"})
+        assert task.status_code == 201 and task.get_json()["details"] == {"priority": "high"}
+        done = client.patch(f"/api/tasks/{task.get_json()['id']}", json={"done": True}).get_json()
+        assert done["done"] is True
+        assert [l["name"] for l in client.get("/api/board").get_json()] == ["Test list"]
+        assert client.post("/api/signup", json={"email": email, "password": "long-enough-1"}).status_code == 400
+    finally:
+        with website.db.as_owner() as conn:  # lists and tasks go with the user (ON DELETE CASCADE)
+            conn.execute("DELETE FROM auth.users WHERE email = %s", [email])
+
+
+def test_slow_query_testing_aid(client):
+    assert client.post("/api/slow", json={"seconds": 1}).get_json() == {"slept": 1}
+    assert client.post("/api/slow", json={"seconds": 99}).status_code == 400
+
+
+# --- the Kanban board (database/04_kanban_upgrade.sql) ---------------------------------------------------
+
+@contextmanager
+def new_account(client):
+    """A fresh user with one list, deleted again at the end (its lists and tasks go with it)."""
+    email = f"test-{uuid.uuid4().hex[:8]}@example.com"
+    try:
+        assert client.post("/api/signup", json={"email": email, "password": "long-enough-1"}).status_code == 201
+        yield client.post("/api/lists", json={"name": "Board test"}).get_json()
+    finally:
+        with website.db.as_owner() as conn:
+            conn.execute("DELETE FROM auth.users WHERE email = %s", [email])
+
+
+def add(client, list_id, title, **extra):
+    answer = client.post("/api/tasks", json={"list_id": list_id, "title": title, **extra})
+    assert answer.status_code == 201, answer.get_json()
+    return answer.get_json()
+
+
+def patch(client, task_id, **changes):
+    return client.patch(f"/api/tasks/{task_id}", json=changes)
+
+
+def test_board_tasks_have_the_kanban_fields(client):
+    sign_in_as(client, "alice")
+    task = client.get("/api/board").get_json()[0]["tasks"][0]
+    assert {"status", "position", "description", "due_at", "done"} <= task.keys()
+
+
+def test_new_task_starts_in_to_do_at_the_bottom(client):
+    with new_account(client) as made:
+        first = add(client, made["id"], "First")
+        second = add(client, made["id"], "Second", description="More detail", due_at="2030-01-02T03:04:00Z")
+        assert first["status"] == "todo" and first["done"] is False
+        assert second["position"] == first["position"] + 1
+        assert second["description"] == "More detail"
+        # The same moment, written in the database server's time zone.
+        assert datetime.fromisoformat(second["due_at"]) == datetime(2030, 1, 2, 3, 4, tzinfo=timezone.utc)
+
+
+def test_moving_a_card_keeps_done_in_step(client):
+    """The trigger: status 'done' sets done, and ticking done moves the card to the Done column."""
+    with new_account(client) as made:
+        task = add(client, made["id"], "Move me")
+        doing = patch(client, task["id"], status="doing").get_json()
+        assert (doing["status"], doing["done"]) == ("doing", False)
+        done = patch(client, task["id"], status="done").get_json()
+        assert (done["status"], done["done"]) == ("done", True)
+        back = patch(client, task["id"], done=False).get_json()
+        assert (back["status"], back["done"]) == ("todo", False)
+        ticked = patch(client, task["id"], done=True).get_json()
+        assert ticked["status"] == "done"
+
+
+def test_a_moved_card_goes_to_the_bottom_of_its_new_column(client):
+    with new_account(client) as made:
+        a = add(client, made["id"], "A")
+        b = add(client, made["id"], "B")
+        patch(client, a["id"], status="doing")
+        moved = patch(client, b["id"], status="doing").get_json()
+        assert moved["position"] == 2
+
+
+def test_details_priority_and_due_date_can_change(client):
+    with new_account(client) as made:
+        task = add(client, made["id"], "Details", priority="low")
+        changed = patch(client, task["id"], title="Renamed", description="Notes", priority="high",
+                        due_at="2031-05-06T07:08:00+02:00").get_json()
+        assert changed["title"] == "Renamed" and changed["description"] == "Notes"
+        assert changed["details"] == {"priority": "high"}
+        assert changed["due_at"] is not None
+        cleared = patch(client, task["id"], priority=None, due_at=None).get_json()
+        assert cleared["details"] == {} and cleared["due_at"] is None
+
+
+def test_bad_kanban_values_are_refused(client):
+    with new_account(client) as made:
+        task = add(client, made["id"], "Check me")
+        assert patch(client, task["id"], status="archived").status_code == 400
+        assert patch(client, task["id"], priority="urgent").status_code == 400
+        assert patch(client, task["id"], description="x" * 2001).status_code == 400
+        assert patch(client, task["id"], due_at="2030-01-02T03:04").status_code == 400  # no time zone
+        assert patch(client, task["id"], due_at="next Friday").status_code == 400
+        assert patch(client, task["id"]).status_code == 400  # nothing to change
+
+
+def test_cannot_move_someone_elses_card(client):
+    sign_in_as(client, "bob")
+    bobs_task = client.get("/api/board").get_json()[0]["tasks"][0]["id"]
+    client.post("/api/signout")
+    sign_in_as(client, "alice")
+    assert patch(client, bobs_task, status="doing").status_code == 404
+    assert patch(client, bobs_task, description="Sneaky").status_code == 404
+
+
+# --- profiles: picture, name and email (database/05_profiles.sql) -------------------------------------------
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64  # the PNG signature is what the backend checks
+
+
+def test_profile_name_can_change(client):
+    with new_account(client):
+        profile = client.get("/api/profile").get_json()
+        assert profile["display_name"] == "" and profile["has_avatar"] is False
+        named = client.patch("/api/profile", json={"display_name": "  Test Person  "}).get_json()
+        assert named["display_name"] == "Test Person"
+        assert client.patch("/api/profile", json={"display_name": "x" * 61}).status_code == 400
+
+
+def test_profile_picture_upload_show_and_remove(client):
+    with new_account(client):
+        saved = client.put("/api/profile/avatar", data=PNG, content_type="image/png")
+        assert saved.status_code == 200 and saved.get_json()["has_avatar"] is True
+        shown = client.get("/api/profile/avatar")
+        assert shown.data == PNG and shown.mimetype == "image/png"
+        assert shown.headers["X-Content-Type-Options"] == "nosniff"
+        assert client.delete("/api/profile/avatar").get_json()["has_avatar"] is False
+        assert client.get("/api/profile/avatar").status_code == 404
+
+
+def test_bad_pictures_are_refused(client):
+    with new_account(client):
+        assert client.put("/api/profile/avatar", data=b"<svg onload=alert(1)>", content_type="image/svg+xml").status_code == 400
+        assert client.put("/api/profile/avatar", data=b"not really a png", content_type="image/png").status_code == 400
+        assert client.put("/api/profile/avatar", data=PNG + b"\x00" * (512 * 1024), content_type="image/png").status_code == 400
+        assert client.put("/api/profile/avatar", data=b"", content_type="image/png").status_code == 400
+
+
+def test_profile_needs_sign_in(client):
+    assert client.get("/api/profile").status_code == 401
+    assert client.put("/api/profile/avatar", data=PNG, content_type="image/png").status_code == 401
+
+
+def test_email_change_needs_the_password_and_a_free_email(client):
+    with new_account(client):
+        old = client.get("/api/me").get_json()["user"]["email"]
+        new = f"renamed-{uuid.uuid4().hex[:8]}@example.com"
+        try:
+            wrong = client.post("/api/profile/email", json={"email": new, "password": "not-the-password"})
+            assert wrong.status_code == 400
+            taken = client.post("/api/profile/email", json={"email": practice("alice")[0], "password": "long-enough-1"})
+            assert taken.status_code == 400
+            assert client.post("/api/profile/email", json={"email": "not-an-email", "password": "long-enough-1"}).status_code == 400
+            changed = client.post("/api/profile/email", json={"email": new.upper(), "password": "long-enough-1"})
+            assert changed.status_code == 200 and changed.get_json()["email"] == new
+            assert client.get("/api/me").get_json()["user"]["email"] == new
+            client.post("/api/signout")
+            assert client.post("/api/signin", json={"email": old, "password": "long-enough-1"}).status_code == 400
+            sign_in(client, new, "long-enough-1")
+        finally:
+            with website.db.as_owner() as conn:  # new_account deletes by the old email, so remove this one here
+                conn.execute("DELETE FROM auth.users WHERE email = %s", [new])
+
+
+def test_practice_hint_follows_an_email_change(client):
+    """The sign-in page's practice hint reads the current emails, so it updates when Alice changes hers."""
+    before = sign_in_as(client, "alice")
+    assert {"email": before, "password": "alice-practice"} in client.get("/api/practice-users").get_json()
+    new = f"alice-{uuid.uuid4().hex[:6]}@example.com"
+    try:
+        assert client.post("/api/profile/email", json={"email": new, "password": "alice-practice"}).status_code == 200
+        hint = client.get("/api/practice-users").get_json()
+        assert {"email": new, "password": "alice-practice"} in hint
+        assert all(u["email"] != before for u in hint)
+    finally:
+        with website.db.as_owner() as conn:  # put Alice's email back as it was
+            conn.execute("UPDATE auth.users SET email = %s WHERE email = %s", [before, new])
+
+
+def test_password_change_needs_the_current_one(client):
+    with new_account(client):
+        email = client.get("/api/me").get_json()["user"]["email"]
+        change = lambda **d: client.post("/api/profile/password", json=d)
+        assert change(current_password="wrong-one-1", new_password="brand-new-pass", new_password_again="brand-new-pass").status_code == 400
+        assert change(current_password="long-enough-1", new_password="brand-new-pass", new_password_again="different-pass").status_code == 400
+        assert change(current_password="long-enough-1", new_password="short", new_password_again="short").status_code == 400
+        assert change(current_password="long-enough-1", new_password="long-enough-1", new_password_again="long-enough-1").status_code == 400
+        assert change(current_password="long-enough-1", new_password="é" * 40, new_password_again="é" * 40).status_code == 400  # 80 bytes
+        ok = change(current_password="long-enough-1", new_password="brand-new-pass", new_password_again="brand-new-pass")
+        assert ok.status_code == 200
+        client.post("/api/signout")
+        assert client.post("/api/signin", json={"email": email, "password": "long-enough-1"}).status_code == 400
+        sign_in(client, email, "brand-new-pass")
+        with website.db.as_owner() as conn:  # stored as a bcrypt hash, never as typed
+            stored = conn.execute("SELECT encrypted_password FROM auth.users WHERE email = %s", [email]).fetchone()
+        assert stored["encrypted_password"].startswith("$2") and "brand-new-pass" not in stored["encrypted_password"]
+
+
+def _hint_for(client, email):
+    return next(u for u in client.get("/api/practice-users").get_json() if u["email"] == email)["password"]
+
+
+def _reset_outside_the_website(email, password):
+    """What PgVault's Reset password does: a new hash, and the website isn't told."""
+    with website.db.as_owner() as conn:
+        conn.execute("UPDATE auth.users SET encrypted_password = extensions.crypt(%s, extensions.gen_salt('bf')) "
+                     "WHERE email = %s", [password, email])
+
+
+def test_practice_hint_shows_a_password_changed_on_the_website(client):
+    email, old = practice("bob")
+    sign_in(client, email, old)
+    try:
+        assert client.post("/api/profile/password", json={
+            "current_password": old, "new_password": "bob-changed-1", "new_password_again": "bob-changed-1",
+        }).status_code == 200
+        assert _hint_for(client, email) == "bob-changed-1"
+        assert client.post("/api/profile/password", json={
+            "current_password": "bob-changed-1", "new_password": "bob-practice", "new_password_again": "bob-practice",
+        }).status_code == 200
+        assert _hint_for(client, email) == "bob-practice"
+        with website.db.as_owner() as conn:  # the seed's password needs no saved copy
+            assert conn.execute("SELECT raw_user_meta_data ? 'practice_password' AS saved FROM auth.users "
+                                "WHERE email = %s", [email]).fetchone()["saved"] is False
+    finally:
+        _reset_outside_the_website(email, old)
+        sign_in(client, email, old)
+
+
+def test_practice_hint_after_a_reset_elsewhere(client):
+    email, old = practice("bob")
+    try:
+        _reset_outside_the_website(email, "bob-reset-1")
+        assert _hint_for(client, email) is None  # nobody can read a hash back
+        sign_in(client, email, "bob-reset-1")  # the first sign-in with it lets the hint show it
+        assert _hint_for(client, email) == "bob-reset-1"
+    finally:
+        _reset_outside_the_website(email, old)
+        sign_in(client, email, old)
+    assert _hint_for(client, email) == old
+
+
+def test_a_normal_accounts_password_is_never_saved(client):
+    email = f"test-{uuid.uuid4().hex[:8]}@example.com"
+    try:
+        assert client.post("/api/signup", json={"email": email, "password": "long-enough-1"}).status_code == 201
+        assert client.post("/api/profile/password", json={
+            "current_password": "long-enough-1", "new_password": "brand-new-pw", "new_password_again": "brand-new-pw",
+        }).status_code == 200
+        sign_in(client, email, "brand-new-pw")
+        with website.db.as_owner() as conn:
+            meta = conn.execute("SELECT raw_user_meta_data::text AS m FROM auth.users WHERE email = %s",
+                                [email]).fetchone()["m"]
+        assert "brand-new-pw" not in meta and "long-enough-1" not in meta
+    finally:
+        with website.db.as_owner() as conn:
+            conn.execute("DELETE FROM auth.users WHERE email = %s", [email])

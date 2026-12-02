@@ -1,0 +1,294 @@
+# Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy.
+"""The web layer: Flask routes. Start the website with:  python backend/app.py
+
+It does three jobs:
+1. serves the frontend (the files in ../frontend) at http://127.0.0.1:5000/
+2. answers the frontend's API calls under /api/... with JSON
+3. remembers who is signed in, in a signed cookie (Flask's session)
+
+Routes stay thin: they read the request, call auth.py or board.py, and turn the answer (or the error)
+into JSON. The rules live in board.py and, above all, in the database's Row Level Security.
+"""
+import logging
+from functools import wraps
+
+import psycopg
+from flask import Flask, Response, jsonify, request, send_from_directory, session
+
+import auth
+import board
+import cache
+import config
+import db
+import profiles
+
+settings = config.load()
+db.init(settings.database_url)
+cache.init(settings.redis_url)
+
+FRONTEND = config.ROOT / "frontend"
+app = Flask(__name__, static_folder=str(FRONTEND), static_url_path="")
+app.secret_key = settings.secret_key
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
+log = logging.getLogger("taskboard")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+
+# --- helpers -----------------------------------------------------------------------------------
+
+def signed_in(view):
+    """Only for signed-in users; everyone else gets 401."""
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if "user_id" not in session:
+            return jsonify(error="Sign in first."), 401
+        return view(*args, **kwargs)
+    return wrapper
+
+
+def body() -> dict:
+    """The JSON the frontend sent. Requiring JSON also stops a plain HTML form on another site from posting here."""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+@app.errorhandler(psycopg.errors.QueryCanceled)
+def query_cancelled(exc):
+    # Raised when PgVault's Server page cancels the query, or when the 30-second statement_timeout runs out.
+    log.warning("query cancelled: %s", str(exc).splitlines()[0] if str(exc) else "")
+    return jsonify(error="The database cancelled the query: from PgVault's Server page, or after the "
+                         "30-second time limit (for example while a lock was held)."), 503
+
+
+@app.errorhandler(psycopg.errors.UndefinedColumn)
+def database_not_upgraded(exc):
+    # The board needs the columns that database/04_kanban_upgrade.sql adds (status, position, description, due_at).
+    log.error("database not upgraded: %s", str(exc).splitlines()[0] if str(exc) else "")
+    return jsonify(error="The database needs the Kanban upgrade: run database/04_kanban_upgrade.sql in "
+                         "PgVault's SQL Editor (as the owner), then press Refresh."), 500
+
+
+@app.errorhandler(psycopg.errors.UndefinedTable)
+def profiles_missing(exc):
+    # Profiles need the table that database/05_profiles.sql creates.
+    log.error("table missing: %s", str(exc).splitlines()[0] if str(exc) else "")
+    return jsonify(error="The database needs the profiles upgrade: run database/05_profiles.sql in PgVault's "
+                         "SQL Editor (as the owner), then reload this page."), 500
+
+
+@app.errorhandler(psycopg.Error)
+def database_error(exc):
+    # Log the details for you (in the terminal); tell the browser only something generic.
+    log.error("database error: %s: %s", type(exc).__name__, str(exc).splitlines()[0] if str(exc) else "")
+    return jsonify(error="The database refused or failed. See the backend's terminal for details."), 500
+
+
+@app.errorhandler(board.NotFound)
+def not_found(_exc):
+    return jsonify(error="Not found."), 404
+
+
+@app.errorhandler(ValueError)
+def bad_value(exc):
+    return jsonify(error=str(exc)), 400
+
+
+@app.errorhandler(auth.AuthError)
+def auth_error(exc):
+    return jsonify(error=str(exc)), 400
+
+
+# --- pages ---------------------------------------------------------------------------------------
+
+@app.get("/")
+def index():
+    cache.count_visit()
+    return send_from_directory(FRONTEND, "index.html")
+
+
+# --- API: public -----------------------------------------------------------------------------------
+
+@app.get("/api/health")
+def health():
+    info = db.ping()
+    return jsonify(ok=True, redis=cache.enabled(), **info)
+
+
+@app.get("/api/announcements")
+def announcements():
+    return jsonify(board.announcements())
+
+
+@app.post("/api/slow")
+def slow():
+    """Testing aid for PgVault's Server and Logs pages: holds one database query open for a few seconds."""
+    try:
+        seconds = int(body().get("seconds", 15))
+    except (TypeError, ValueError):
+        raise ValueError("seconds must be a number.") from None
+    if not 1 <= seconds <= 25:
+        raise ValueError("seconds must be from 1 to 25.")
+    return jsonify(db.slow_query(seconds))
+
+
+@app.get("/api/stats")
+def stats():
+    return jsonify(visits=cache.visits(), redis=cache.enabled())
+
+
+# --- API: accounts -----------------------------------------------------------------------------------
+
+@app.post("/api/signup")
+def signup():
+    data = body()
+    user = auth.sign_up(data.get("email", ""), data.get("password", ""))
+    session.clear()
+    session["user_id"], session["email"] = user["id"], user["email"]
+    return jsonify(user), 201
+
+
+@app.post("/api/signin")
+def signin():
+    data = body()
+    user = auth.sign_in(data.get("email", ""), data.get("password", ""))
+    profiles.remember_practice_password(user["id"], data.get("password", ""))  # practice accounts only
+    session.clear()
+    session["user_id"], session["email"] = user["id"], user["email"]
+    return jsonify(user)
+
+
+@app.post("/api/signout")
+def signout():
+    session.clear()
+    return jsonify(ok=True)
+
+
+@app.get("/api/practice-users")
+def practice_users():
+    """The practice accounts' current emails, for the sign-in page. They follow any email change."""
+    return jsonify(profiles.practice_users())
+
+
+@app.get("/api/me")
+def me():
+    if "user_id" not in session:
+        return jsonify(user=None)
+    return jsonify(user={"id": session["user_id"], "email": session["email"]})
+
+
+# --- API: the board (signed in only) -----------------------------------------------------------------
+
+@app.get("/api/board")
+@signed_in
+def get_board():
+    return jsonify(board.get_board(session["user_id"]))
+
+
+@app.post("/api/lists")
+@signed_in
+def create_list():
+    return jsonify(board.create_list(session["user_id"], body().get("name", ""))), 201
+
+
+@app.delete("/api/lists/<int:list_id>")
+@signed_in
+def delete_list(list_id):
+    board.delete_list(session["user_id"], list_id)
+    return jsonify(ok=True)
+
+
+@app.post("/api/tasks")
+@signed_in
+def create_task():
+    data = body()
+    try:
+        list_id = int(data.get("list_id"))
+    except (TypeError, ValueError):
+        raise ValueError("list_id must be a number.") from None
+    return jsonify(board.create_task(
+        session["user_id"], list_id, data.get("title", ""), data.get("priority"),
+        description=data.get("description"), due_at=data.get("due_at"), status=data.get("status") or "todo",
+    )), 201
+
+
+@app.patch("/api/tasks/<int:task_id>")
+@signed_in
+def update_task(task_id):
+    """Send only what changes, for example {"status": "doing"} when a card is dragged to In progress,
+    {"done": true} when it's ticked, or {"description": "...", "due_at": "2026-12-04T17:00:00Z"}."""
+    data = body()
+    allowed = {"title", "status", "done", "priority", "description", "due_at"}
+    return jsonify(board.update_task(session["user_id"], task_id, {k: v for k, v in data.items() if k in allowed}))
+
+
+@app.delete("/api/tasks/<int:task_id>")
+@signed_in
+def delete_task(task_id):
+    board.delete_task(session["user_id"], task_id)
+    return jsonify(ok=True)
+
+
+# --- API: your profile (signed in only) ---------------------------------------------------------------
+
+@app.get("/api/profile")
+@signed_in
+def get_profile():
+    return jsonify(profiles.get(session["user_id"], session["email"]))
+
+
+@app.patch("/api/profile")
+@signed_in
+def update_profile():
+    return jsonify(profiles.set_name(session["user_id"], session["email"], body().get("display_name", "")))
+
+
+@app.post("/api/profile/email")
+@signed_in
+def change_email():
+    data = body()
+    session["email"] = profiles.change_email(session["user_id"], data.get("email"), data.get("password"))
+    return jsonify(profiles.get(session["user_id"], session["email"]))
+
+
+@app.post("/api/profile/password")
+@signed_in
+def change_password():
+    data = body()
+    profiles.change_password(session["user_id"], data.get("current_password"), data.get("new_password"),
+                             data.get("new_password_again"))
+    return jsonify(ok=True)
+
+
+@app.get("/api/profile/avatar")
+@signed_in
+def get_avatar():
+    found = profiles.avatar(session["user_id"])
+    if found is None:
+        return jsonify(error="No picture yet."), 404
+    data, content_type = found
+    response = Response(data, mimetype=content_type)
+    response.headers["X-Content-Type-Options"] = "nosniff"  # the browser must not guess another type
+    response.headers["Cache-Control"] = "private, max-age=3600"  # the page adds ?v=<version> after a change
+    return response
+
+
+@app.put("/api/profile/avatar")
+@signed_in
+def put_avatar():
+    # The picture is the request body itself, sent with its type (image/png, image/jpeg or image/webp).
+    if (request.content_length or 0) > profiles.MAX_AVATAR:
+        raise ValueError("A picture is at most 512 KB.")
+    return jsonify(profiles.set_avatar(session["user_id"], session["email"],
+                                      request.get_data(cache=False), request.content_type))
+
+
+@app.delete("/api/profile/avatar")
+@signed_in
+def delete_avatar():
+    return jsonify(profiles.clear_avatar(session["user_id"], session["email"]))
+
+
+if __name__ == "__main__":
+    # 127.0.0.1 only: the website is reachable from this computer, not from the network.
+    print(f"Taskboard: open http://127.0.0.1:{settings.port}/  (Ctrl+C stops it)")
+    app.run(host="127.0.0.1", port=settings.port, debug=False)

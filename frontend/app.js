@@ -1,0 +1,743 @@
+// Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy.
+// The frontend's logic. It only ever calls the backend's /api/... routes with fetch().
+// Text from the server is always put on the page with textContent (never innerHTML), so a task called
+// <script>alert(1)</script> shows up as text instead of running. That's how the page avoids XSS.
+//
+// The board is drawn from one object, `state`. After every change the page asks the backend for the board
+// again (loadBoard), so what you see is always what the database holds, including changes made in PgVault.
+
+const $ = (id) => document.getElementById(id);
+
+const COLUMNS = [
+  { key: "todo", label: "To do", dot: "#8a939e" },
+  { key: "doing", label: "In progress", dot: "#1a5fd0" },
+  { key: "done", label: "Done", dot: "#1f7a45" },
+];
+const STATUS_LABEL = { todo: "To do", doing: "In progress", done: "Done" };
+const PRIORITY_LABEL = { high: "High", normal: "Normal", low: "Low" };
+
+const state = {
+  user: null,
+  profile: null,
+  lists: [],
+  listId: Number(localStorage.getItem("taskboard.list")) || null,
+  view: localStorage.getItem("taskboard.view") === "list" ? "list" : "board",
+  selectedId: null,
+  dragId: null,
+  focusAddTask: false,
+};
+const tasksById = new Map();
+
+// --- small helpers ---------------------------------------------------------------------------------
+
+// One helper for every API call: sends and receives JSON, and turns an error answer into an exception.
+async function api(method, path, data) {
+  const options = { method, headers: {} };
+  if (data !== undefined) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(data);
+  }
+  const response = await fetch(path, options);
+  const answer = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(answer.error || `The backend answered ${response.status}.`);
+  return answer;
+}
+
+function say(text, isError = false) {
+  const box = $("message");
+  box.textContent = text;
+  box.classList.toggle("error", isError);
+}
+
+// el("button", { class: "btn", onclick: fn }, "Save") builds an element. Text always goes in as text.
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key === "dataset") Object.assign(node.dataset, value);
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key === "value") node.value = value;
+    else node.setAttribute(key, value === true ? "" : String(value));
+  }
+  for (const child of children) if (child !== null && child !== undefined && child !== false) node.append(child);
+  return node;
+}
+
+// A small line icon. `d` is one SVG path; decoration only, so screen readers skip it.
+function icon(d, size = 14) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  for (const [k, v] of Object.entries({ width: size, height: size, viewBox: "0 0 24 24", fill: "none",
+    stroke: "currentColor", "stroke-width": 2.2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) {
+    svg.setAttribute(k, v);
+  }
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", d);
+  svg.append(path);
+  return svg;
+}
+const CLOCK = "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3 2";
+const CLOSE = "M6 6l12 12M18 6L6 18";
+
+// A button that asks once more before doing something you can't undo (no pop-up dialog needed).
+function confirmButton(label, confirmLabel, onConfirm) {
+  let timer = null;
+  const button = el("button", { type: "button", class: "btn-danger", text: label });
+  button.addEventListener("click", () => {
+    if (button.dataset.armed) {
+      clearTimeout(timer);
+      onConfirm();
+      return;
+    }
+    button.dataset.armed = "1";
+    button.textContent = confirmLabel;
+    timer = setTimeout(() => { delete button.dataset.armed; button.textContent = label; }, 4000);
+  });
+  return button;
+}
+
+// --- due dates and the countdown -------------------------------------------------------------------
+
+function dueInfo(task, now = Date.now()) {
+  if (task.status === "done") return { text: "Finished", tone: "done", label: "Timer stopped" };
+  if (!task.due_at) return { text: "No due date", tone: "none", label: "No countdown" };
+  const H = 3600000, D = 24 * H;
+  const left = Date.parse(task.due_at) - now;
+  if (left < 0) {
+    const late = -left;
+    const text = late >= D
+      ? `Overdue by ${Math.floor(late / D)} ${Math.floor(late / D) === 1 ? "day" : "days"}`
+      : `Overdue by ${Math.max(1, Math.floor(late / H))} h`;
+    return { text, tone: "overdue", label: "Past the due date" };
+  }
+  if (left < D) {
+    const two = (n) => String(n).padStart(2, "0");
+    const text = `Due in ${two(Math.floor(left / H))}:${two(Math.floor((left % H) / 60000))}:${two(Math.floor((left % 60000) / 1000))}`;
+    return { text, tone: "soon", label: "Time left" };
+  }
+  const days = Math.floor(left / D);
+  return { text: `${days} ${days === 1 ? "day" : "days"} left`, tone: "ok", label: "Time left" };
+}
+
+function dueBadge(task) {
+  const info = dueInfo(task);
+  return el("span", { class: `badge d-${info.tone}`, dataset: { dueFor: task.id } },
+    icon(CLOCK, 12), el("span", { class: "due-text", text: info.text }));
+}
+
+// Once a second, only the countdown texts change; nothing else on the page is redrawn.
+function tick() {
+  for (const node of document.querySelectorAll("[data-due-for]")) {
+    const task = tasksById.get(Number(node.dataset.dueFor));
+    if (!task) continue;
+    const info = dueInfo(task);
+    const text = node.querySelector(".due-text");
+    if (text && text.textContent !== info.text) text.textContent = info.text;
+    const label = node.querySelector(".due-label");
+    if (label) label.textContent = info.label;
+    node.className = node.className.replace(/\bd-\w+/, `d-${info.tone}`);
+  }
+}
+setInterval(tick, 1000);
+
+function toLocalInput(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const two = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+function longDate(iso) {
+  return new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+// --- theme -------------------------------------------------------------------------------------------
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  $("theme").setAttribute("aria-label", theme === "dark" ? "Switch to light mode" : "Switch to dark mode");
+}
+applyTheme(localStorage.getItem("taskboard.theme")
+  || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+$("theme").addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  localStorage.setItem("taskboard.theme", next);
+  applyTheme(next);
+});
+
+// --- announcements (public) -------------------------------------------------------------------
+
+async function loadNews() {
+  const list = $("news");
+  list.replaceChildren();
+  for (const item of await api("GET", "/api/announcements")) {
+    list.append(el("li", {}, el("strong", { text: item.title }), " – ", item.body));
+  }
+}
+
+// --- signing in and out ------------------------------------------------------------------------
+
+function showSignedIn(user) {
+  state.user = user;
+  $("welcome").hidden = !!user;
+  $("board").hidden = !user;
+  $("who").hidden = !user;
+  $("view-switch").hidden = !user;
+  $("account").querySelector(".message")?.remove();
+  if (!user) {
+    state.profile = null;
+    showProfile(false);
+    loadPracticeHint();
+    return;
+  }
+  showWho({ email: user.email, display_name: "", has_avatar: false, version: 0 });
+  loadProfile();
+  loadBoard();
+}
+
+$("account-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const action = event.submitter?.dataset.action === "signup" ? "signup" : "signin";
+  try {
+    const user = await api("POST", `/api/${action}`, { email: $("email").value, password: $("password").value });
+    $("password").value = "";
+    state.selectedId = null;
+    showSignedIn(user);
+    say(action === "signup" ? "Account created. Look for it on PgVault's Authentication page." : "");
+  } catch (error) {
+    alertInCard(error.message);
+  }
+});
+
+// Before signing in, the message box is hidden with the board, so errors show in the sign-in card.
+function alertInCard(text) {
+  let box = $("account").querySelector(".message");
+  if (!box) {
+    box = el("p", { class: "message error", role: "alert" });
+    $("account").append(box);
+  }
+  box.textContent = text;
+}
+
+$("signout").addEventListener("click", async () => {
+  await api("POST", "/api/signout");
+  say("");
+  state.lists = [];
+  state.selectedId = null;
+  showSignedIn(null);
+});
+
+// --- the practice accounts' hint on the sign-in card ----------------------------------------------------
+// The emails come from the database, so the hint stays right after someone changes Alice's or Bob's email.
+
+async function loadPracticeHint() {
+  try {
+    const users = await api("GET", "/api/practice-users");
+    if (!users.length) return;  // keep the hint written in index.html
+    const hint = $("practice-hint");
+    const parts = ["Practice users: "];
+    users.forEach((u, i) => {
+      if (i) parts.push(", ");
+      // After a password change the hint can't know the new one: PostgreSQL keeps only a hash.
+      parts.push(el("code", { text: u.email }), " / ", u.password ? el("code", { text: u.password }) : el("em", { text: "password changed" }));
+    });
+    parts.push(". Or make your own account.");
+    hint.replaceChildren(...parts);
+  } catch {
+    // The profiles upgrade (05_profiles.sql) isn't there yet: the hint in index.html stays.
+  }
+}
+
+// --- your profile: picture, name and email -----------------------------------------------------------
+
+function avatarContent(holder, profile) {
+  if (profile.has_avatar) {
+    holder.replaceChildren(el("img", { src: `/api/profile/avatar?v=${profile.version}`, alt: "" }));
+  } else {
+    holder.textContent = (profile.display_name || profile.email || "?").charAt(0);
+  }
+}
+
+function showWho(profile) {
+  state.profile = profile;
+  $("who-name").textContent = profile.display_name || profile.email;
+  $("who-email").textContent = profile.display_name ? profile.email : "";
+  avatarContent($("avatar"), profile);
+  avatarContent($("profile-avatar"), profile);
+  $("avatar-remove").hidden = !profile.has_avatar;
+}
+
+async function loadProfile() {
+  try {
+    showWho(await api("GET", "/api/profile"));
+  } catch (error) {
+    say(error.message, true);
+  }
+}
+
+function sayProfile(text, isError = false) {
+  const box = $("profile-message");
+  box.textContent = text;
+  box.classList.toggle("error", isError);
+}
+
+function showProfile(show) {
+  $("profile").hidden = !show;
+  $("profile-open").setAttribute("aria-expanded", String(show));
+  if (!show) return;
+  sayProfile("");
+  $("display-name").value = state.profile ? state.profile.display_name : "";
+  $("new-email").value = state.profile ? state.profile.email : "";
+  for (const id of ["email-password", "pw-current", "pw-new", "pw-again"]) $(id).value = "";
+  $("display-name").focus();
+}
+
+$("profile-open").addEventListener("click", () => showProfile($("profile").hidden));
+$("profile-close").addEventListener("click", () => { showProfile(false); $("profile-open").focus(); });
+$("profile").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") { showProfile(false); $("profile-open").focus(); }
+});
+
+$("name-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    showWho(await api("PATCH", "/api/profile", { display_name: $("display-name").value }));
+    sayProfile("Name saved.");
+  } catch (error) {
+    sayProfile(error.message, true);
+  }
+});
+
+$("email-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    const profile = await api("POST", "/api/profile/email", { email: $("new-email").value, password: $("email-password").value });
+    $("email-password").value = "";
+    showWho(profile);
+    state.user = { ...state.user, email: profile.email };
+    sayProfile(`Email changed to ${profile.email}. Sign in with it from now on.`);
+  } catch (error) {
+    sayProfile(error.message, true);
+  }
+});
+
+$("password-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const fields = ["pw-current", "pw-new", "pw-again"].map($);
+  if (fields[1].value !== fields[2].value) {
+    sayProfile("The two new passwords aren't the same.", true);
+    fields[2].focus();
+    return;
+  }
+  try {
+    await api("POST", "/api/profile/password", {
+      current_password: fields[0].value, new_password: fields[1].value, new_password_again: fields[2].value,
+    });
+    sayProfile("Password changed. Sign in with the new one from now on.");
+  } catch (error) {
+    sayProfile(error.message, true);
+  } finally {
+    for (const field of fields) field.value = "";  // never leave passwords sitting in the page
+  }
+});
+
+// The picture is cropped to a square and drawn at 256 x 256 in the browser, then sent as a JPEG, so a large
+// photo becomes a small file (usually 10 to 40 KB) before it reaches the database.
+function shrinkPicture(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 256;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";  // a transparent PNG gets a white background in the JPEG
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 256, 256);
+      URL.revokeObjectURL(url);
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The picture couldn't be read."))), "image/jpeg", 0.88);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("That file isn't a picture this browser can read.")); };
+    img.src = url;
+  });
+}
+
+$("avatar-file").addEventListener("change", async () => {
+  const file = $("avatar-file").files[0];
+  $("avatar-file").value = "";
+  if (!file) return;
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+    sayProfile("Choose a PNG, JPEG or WebP picture.", true);
+    return;
+  }
+  try {
+    const blob = await shrinkPicture(file);
+    const response = await fetch("/api/profile/avatar", { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: blob });
+    const answer = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(answer.error || `The backend answered ${response.status}.`);
+    showWho(answer);
+    sayProfile(`Picture saved (${Math.round(blob.size / 1024)} KB).`);
+  } catch (error) {
+    sayProfile(error.message, true);
+  }
+});
+
+$("avatar-remove").addEventListener("click", async () => {
+  try {
+    showWho(await api("DELETE", "/api/profile/avatar"));
+    sayProfile("Picture removed.");
+  } catch (error) {
+    sayProfile(error.message, true);
+  }
+});
+
+// --- loading and changing the board ---------------------------------------------------------------
+
+async function loadBoard() {
+  try {
+    state.lists = await api("GET", "/api/board");
+  } catch (error) {
+    say(error.message, true);
+  }
+  render();
+}
+
+// Run a change, then reload the board so the page always shows what the database holds.
+async function act(change) {
+  try {
+    await change();
+    say("");
+  } catch (error) {
+    say(error.message, true);
+  }
+  await loadBoard();
+}
+
+function currentList() {
+  return state.lists.find((l) => l.id === state.listId) || state.lists[0] || null;
+}
+
+function moveTask(task, status) {
+  if (task.status === status) return;
+  task.status = status;           // move it on the page straight away...
+  task.done = status === "done";
+  render();
+  act(() => api("PATCH", `/api/tasks/${task.id}`, { status }));  // ...then save it and read the board back
+}
+
+function addTaskForm(list) {
+  const input = el("input", { class: "input", placeholder: "Add a task…", maxlength: 200, required: true, "aria-label": `New task in ${list.name}` });
+  return el("form", {
+    class: "add-task",
+    onsubmit: (event) => {
+      event.preventDefault();
+      const title = input.value;
+      state.focusAddTask = true;
+      act(async () => {
+        const task = await api("POST", "/api/tasks", { list_id: list.id, title });
+        state.selectedId = task.id;
+      });
+    },
+  }, input, el("button", { type: "submit", class: "btn-primary", text: "Add" }));
+}
+
+// --- drawing ---------------------------------------------------------------------------------------
+
+function render() {
+  tasksById.clear();
+  for (const list of state.lists) for (const task of list.tasks) tasksById.set(task.id, task);
+
+  const list = currentList();
+  state.listId = list ? list.id : null;
+  if (list) localStorage.setItem("taskboard.list", String(list.id));
+  if (state.selectedId !== null && !(list && list.tasks.some((t) => t.id === state.selectedId))) state.selectedId = null;
+
+  renderTabs();
+  for (const button of document.querySelectorAll("#view-switch .seg")) {
+    button.setAttribute("aria-pressed", String(button.dataset.view === state.view));
+  }
+  $("empty").hidden = !!list;
+  $("list-head").hidden = !list;
+  $("work").hidden = !list;
+  if (!list) return;
+
+  const done = list.tasks.filter((t) => t.status === "done").length;
+  const total = list.tasks.length;
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  $("board-title").textContent = list.name;
+  $("summary").textContent = `${total} ${total === 1 ? "task" : "tasks"} · ${done} done`;
+  $("progress").setAttribute("aria-valuenow", String(pct));
+  $("progress-bar").style.width = `${pct}%`;
+  $("progress-text").textContent = `${pct}%`;
+
+  $("columns").hidden = state.view !== "board";
+  $("rows").hidden = state.view !== "list";
+  if (state.view === "board") renderColumns(list); else renderRows(list);
+  renderPanel(list);
+
+  if (state.focusAddTask) {
+    state.focusAddTask = false;
+    document.querySelector(state.view === "board" ? "#columns .add-task input" : "#rows .add-task input")?.focus();
+  }
+}
+
+function renderTabs() {
+  $("tabs").replaceChildren(...state.lists.map((list) => el("button", {
+    type: "button",
+    class: "tab",
+    "aria-pressed": String(list.id === state.listId),
+    text: list.name,
+    onclick: () => { state.listId = list.id; state.selectedId = null; render(); },
+  })));
+}
+
+function renderColumns(list) {
+  $("columns").replaceChildren(...COLUMNS.map((column) => {
+    const tasks = list.tasks.filter((t) => t.status === column.key);
+    const node = el("section", { class: "column", "aria-label": `${column.label}, ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}` },
+      el("div", { class: "column-head" },
+        el("span", { class: "column-dot", style: `background:${column.dot}`, "aria-hidden": "true" }),
+        el("h2", { text: column.label }),
+        el("span", { class: "count", text: String(tasks.length) })),
+      ...tasks.map(renderCard),
+      tasks.length ? null : el("p", { class: "column-empty", text: "Nothing here yet. Drag a card here." }),
+      column.key === "todo" ? addTaskForm(list) : null);
+
+    // Drag and drop: a column accepts a card dragged from another column.
+    node.addEventListener("dragover", (event) => {
+      if (state.dragId === null) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      node.classList.add("over");
+    });
+    node.addEventListener("dragleave", (event) => {
+      if (!node.contains(event.relatedTarget)) node.classList.remove("over");
+    });
+    node.addEventListener("drop", (event) => {
+      event.preventDefault();
+      node.classList.remove("over");
+      const task = tasksById.get(Number(event.dataTransfer.getData("text/plain")) || state.dragId);
+      state.dragId = null;
+      if (task) moveTask(task, column.key);
+    });
+    return node;
+  }));
+}
+
+function renderCard(task) {
+  const priority = task.details && task.details.priority;
+  const card = el("article", { class: `task-card${task.id === state.selectedId ? " selected" : ""}`, draggable: "true" },
+    el("div", { class: "badges" },
+      priority ? el("span", { class: `badge p-${priority}`, text: PRIORITY_LABEL[priority] || priority }) : null,
+      dueBadge(task)),
+    el("button", {
+      type: "button",
+      class: `card-title${task.status === "done" ? " struck" : ""}`,
+      text: task.title,
+      onclick: () => { state.selectedId = task.id; render(); $("panel").querySelector("h2")?.focus(); },
+    }),
+    task.description ? el("p", { class: "card-desc", text: task.description }) : null);
+
+  card.addEventListener("dragstart", (event) => {
+    event.dataTransfer.setData("text/plain", String(task.id));
+    event.dataTransfer.effectAllowed = "move";
+    state.dragId = task.id;
+    requestAnimationFrame(() => card.classList.add("dragging"));
+  });
+  card.addEventListener("dragend", () => {
+    state.dragId = null;
+    card.classList.remove("dragging");
+    for (const column of document.querySelectorAll(".column.over")) column.classList.remove("over");
+  });
+  return card;
+}
+
+function renderRows(list) {
+  const ordered = COLUMNS.flatMap((column) => list.tasks.filter((t) => t.status === column.key));
+  $("rows").replaceChildren(
+    ...ordered.map((task) => {
+      const priority = task.details && task.details.priority;
+      const box = el("input", { type: "checkbox", "aria-label": `Done: ${task.title}` });
+      box.checked = task.status === "done";
+      box.addEventListener("change", () => act(() => api("PATCH", `/api/tasks/${task.id}`, { done: box.checked })));
+      return el("div", { class: `task-row${task.id === state.selectedId ? " selected" : ""}` },
+        box,
+        el("button", {
+          type: "button",
+          class: `row-title${task.status === "done" ? " struck" : ""}`,
+          text: task.title,
+          onclick: () => { state.selectedId = task.id; render(); },
+        }),
+        el("span", { class: `badge s-${task.status}`, text: STATUS_LABEL[task.status] }),
+        priority ? el("span", { class: `badge p-${priority}`, text: PRIORITY_LABEL[priority] || priority }) : null,
+        dueBadge(task));
+    }),
+    ordered.length ? null : el("p", { class: "rows-empty", text: "No tasks in this list yet." }),
+    addTaskForm(list));
+}
+
+function renderPanel(list) {
+  const panel = $("panel");
+  const task = list.tasks.find((t) => t.id === state.selectedId);
+  panel.hidden = !task;
+  if (!task) { panel.replaceChildren(); return; }
+
+  const info = dueInfo(task);
+  const priority = (task.details && task.details.priority) || "";
+  const close = () => { state.selectedId = null; render(); };
+
+  const optionButtons = (label, options, current, onPick) => {
+    const id = `group-${label.toLowerCase()}`;
+    return el("div", { class: "field" },
+      el("span", { class: "field-label", id, text: label }),
+      el("div", { class: "segmented", role: "group", "aria-labelledby": id, style: "flex-wrap:wrap" },
+        ...options.map(([value, text]) => el("button", {
+          type: "button", class: "seg", text, "aria-pressed": String(value === current),
+          onclick: () => { if (value !== current) onPick(value); },
+        }))));
+  };
+
+  const title = el("input", { class: "input", value: task.title, maxlength: 200, required: true });
+  const due = el("input", { class: "input", type: "datetime-local", value: toLocalInput(task.due_at) });
+  const description = el("textarea", { maxlength: 2000, placeholder: "Add more detail…" });
+  description.value = task.description || "";
+
+  const form = el("form", {
+    class: "field",
+    onsubmit: (event) => {
+      event.preventDefault();
+      act(() => api("PATCH", `/api/tasks/${task.id}`, {
+        title: title.value,
+        description: description.value,
+        due_at: due.value ? new Date(due.value).toISOString() : null,
+      }));
+    },
+  },
+    el("label", { class: "field" }, el("span", { class: "field-label", text: "Title" }), title),
+    el("label", { class: "field" }, el("span", { class: "field-label", text: "Due date" }),
+      el("span", { class: "row" }, due,
+        el("button", { type: "button", class: "btn", text: "Clear", onclick: () => { due.value = ""; } }))),
+    el("label", { class: "field" }, el("span", { class: "field-label", text: "Description" }), description),
+    el("div", { class: "row" }, el("button", { type: "submit", class: "btn-primary", text: "Save changes" })));
+
+  panel.replaceChildren(
+    el("div", { class: "panel-head" },
+      el("div", {},
+        el("p", { class: "panel-kicker", text: `${list.name} · Task #${task.id}` }),
+        el("h2", { id: "panel-title", tabindex: "-1", text: task.title })),
+      el("button", { type: "button", class: "icon-btn", "aria-label": "Close details", onclick: close }, icon(CLOSE, 18))),
+    el("div", { class: `countdown d-${info.tone}`, dataset: { dueFor: task.id } },
+      icon(CLOCK, 28),
+      el("div", { class: "field", style: "gap:2px" },
+        el("span", { class: "countdown-label due-label", text: info.label }),
+        el("span", { class: "countdown-time due-text", role: "timer", text: info.text }),
+        el("span", { class: "countdown-date", text: task.due_at ? `Due ${longDate(task.due_at)}` : "Set a due date below to start a countdown" }))),
+    optionButtons("Status", COLUMNS.map((c) => [c.key, c.label]), task.status,
+      (status) => moveTask(task, status)),
+    optionButtons("Priority", [["high", "High"], ["normal", "Normal"], ["low", "Low"], ["", "None"]], priority,
+      (value) => act(() => api("PATCH", `/api/tasks/${task.id}`, { priority: value || null }))),
+    form,
+    el("p", { class: "db-note", text:
+      `Saved in public.tasks, id ${task.id}: status = '${task.status}', done = ${task.done}, ` +
+      `position = ${task.position}, details = ${JSON.stringify(task.details || {})}` }),
+    el("div", { class: "panel-actions" },
+      el("span", { class: "muted small", text: "Esc closes this panel." }),
+      confirmButton("Delete task", "Click again to delete", () => act(async () => {
+        await api("DELETE", `/api/tasks/${task.id}`);
+        state.selectedId = null;
+      }))));
+  panel.onkeydown = (event) => { if (event.key === "Escape") close(); };
+}
+
+// --- the toolbar ---------------------------------------------------------------------------------------
+
+for (const button of document.querySelectorAll("#view-switch .seg")) {
+  button.addEventListener("click", () => {
+    state.view = button.dataset.view;
+    localStorage.setItem("taskboard.view", state.view);
+    render();
+  });
+}
+
+function showNewListForm(show) {
+  $("new-list").hidden = !show;
+  $("new-list-open").hidden = show;
+  if (show) $("list-name").focus();
+}
+$("new-list-open").addEventListener("click", () => showNewListForm(true));
+$("new-list-cancel").addEventListener("click", () => showNewListForm(false));
+$("new-list").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const input = $("list-name");
+  act(async () => {
+    const made = await api("POST", "/api/lists", { name: input.value });
+    input.value = "";
+    state.listId = made.id;
+    state.selectedId = null;
+    showNewListForm(false);
+  });
+});
+
+// "Delete list" asks once more: the first click arms it for four seconds.
+const deleteList = confirmButton("Delete list", "Click again: delete the list and its tasks", () => {
+  const list = currentList();
+  if (!list) return;
+  act(async () => {
+    await api("DELETE", `/api/lists/${list.id}`);
+    state.listId = null;
+    state.selectedId = null;
+  });
+});
+deleteList.id = "delete-list";
+$("delete-list").replaceWith(deleteList);
+
+$("refresh").addEventListener("click", loadBoard);
+
+// --- testing tools -----------------------------------------------------------------------------------
+
+$("slow").addEventListener("click", async () => {
+  const button = $("slow");
+  const result = $("slow-result");
+  button.disabled = true;
+  result.textContent = "Running… look for it on PgVault's Server page now.";
+  const started = Date.now();
+  try {
+    await api("POST", "/api/slow", { seconds: 20 });
+    result.textContent = "Finished after 20 seconds: nobody cancelled it.";
+  } catch (error) {
+    const seconds = Math.round((Date.now() - started) / 1000);
+    result.textContent = `Stopped after ${seconds} s: ${error.message}`;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+// --- start -------------------------------------------------------------------------------------------
+
+async function start() {
+  try {
+    const health = await api("GET", "/api/health");
+    $("health").textContent =
+      `Backend OK · database ${health.database} · PostgreSQL ${health.server_version}` +
+      (health.redis ? " · Redis on" : " · Redis off");
+    $("health-dot").className = "dot ok";
+    if (health.redis) {
+      const stats = await api("GET", "/api/stats");
+      $("visits").textContent = `Page visits counted in Redis (key taskboard:visits): ${stats.visits}`;
+    }
+  } catch (error) {
+    $("health").textContent = `Backend problem: ${error.message}`;
+    $("health-dot").className = "dot bad";
+  }
+  try {
+    await loadNews();
+    showSignedIn((await api("GET", "/api/me")).user);
+  } catch (error) {
+    say(error.message, true);
+  }
+}
+
+start();
