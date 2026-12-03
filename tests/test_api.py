@@ -581,8 +581,21 @@ def test_a_new_code_waits_a_moment_and_signing_in_ends_the_reset(client):
         assert client.get("/api/password-reset").get_json() == {"active": False}
 
 
-def test_practice_accounts_have_no_password_reset(client):
-    email = sign_in_as(client, "alice")
+def test_practice_accounts_can_reset_and_the_card_shows_the_new_password(client):
+    email, old = practice("bob")
+    sign_in(client, email, old)  # this test client is now a computer that has signed in to Bob
     client.post("/api/signout")
-    answer = client.post("/api/password-reset", json={"email": email})
-    assert answer.status_code == 400 and "practice" in answer.get_json()["error"]
+    try:
+        started = client.post("/api/password-reset", json={"email": email}).get_json()
+        assert started["practice"] is True
+        assert client.post("/api/password-reset/verify", json={"email": email, "code": started["code"]}).status_code == 200
+        unfit = {"new_password": "see https://scam.example", "new_password_again": "see https://scam.example"}
+        assert client.post("/api/password-reset/finish", json=unfit).status_code == 400  # it would be shown to everyone
+        new = {"new_password": "bob-forgot-1", "new_password_again": "bob-forgot-1"}
+        assert client.post("/api/password-reset/finish", json=new).status_code == 200
+        assert _hint_for(client, email) == "bob-forgot-1"  # nobody else is locked out
+        sign_in(client, email, "bob-forgot-1")
+    finally:
+        _reset_outside_the_website(email, old)
+        sign_in(client, email, old)
+    assert _hint_for(client, email) == old

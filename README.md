@@ -42,7 +42,9 @@ it never asks for anything real, so you can explore freely.
    small notice under the top bar says so. The code only appears in a browser where you have signed in to that
    account before, never on anyone else's computer, because a reset anyone could ask for would let anyone in. Press
    **Enter your code** in the notice, type your email and the code, then choose a new password. The code lasts 10
-   minutes and allows 5 wrong tries.
+   minutes and allows 5 wrong tries. Alice and Bob can try it too, once you've signed in to them in this browser:
+   their new password then shows on the sign-in card for everyone, so nobody is locked out (which is also why it
+   can't contain links or rude words).
 9. **Dark mode** is one click away in the top bar. **Delete** always takes two clicks, so nothing goes by accident.
 
 The **Announcements** card is news for everyone, signed in or not. Public things stay public; your lists never are.

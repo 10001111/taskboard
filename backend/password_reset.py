@@ -16,6 +16,9 @@ code, and anyone can type anyone's email. So a reset is tied to a remembered com
 4. The code lasts 10 minutes and allows 5 wrong tries. Typing it with the right email unlocks one thing: choosing a
    new password, within the next 10 minutes.
 
+The practice accounts (Alice, Bob) work the same way, as soon as this browser has signed in to them once. Their
+new password then shows on the sign-in card for everyone (profiles.set_forgotten_password), so nobody is locked out.
+
 Two limits, said plainly: someone using YOUR browser on YOUR computer could do the same as you, and browsers that
 are already signed in elsewhere stay signed in (each session lives in its own browser's cookie, not on the server).
 """
@@ -92,6 +95,7 @@ def status(session) -> dict:
         "active": True,
         "email": reset["email"],
         "verified": reset["verified"],
+        "practice": reset.get("practice", False),  # Alice or Bob: the new password will show on the sign-in card
         "code": None if reset["verified"] else reset["code"],
         "expires_at": datetime.fromtimestamp(reset["expires"], timezone.utc).isoformat(),
     }
@@ -110,11 +114,10 @@ def start(session, email, device_ids: list[str]) -> dict:
         row = conn.execute("SELECT id::text AS id, email FROM auth.users WHERE email = %s", [email]).fetchone()
     if row is None or row["id"] not in device_ids:
         raise ResetError(NOT_HERE)
-    if profiles._practice(row["id"]):
-        raise ResetError("Alice's and Bob's passwords are on the sign-in card: practice accounts have nothing to forget.")
     now = time.time()
     session["reset"] = {
-        "uid": row["id"], "email": row["email"], "code": f"{secrets.randbelow(10 ** 6):06d}",
+        "uid": row["id"], "email": row["email"], "practice": bool(profiles._practice(row["id"])),
+        "code": f"{secrets.randbelow(10 ** 6):06d}",
         "sent": now, "expires": now + CODE_MINUTES * 60, "tries": 0, "verified": False,
     }
     return status(session)

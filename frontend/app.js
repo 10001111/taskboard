@@ -989,6 +989,7 @@ function openResetDialog() {
   $("reset-title").textContent = status.verified ? "Choose a new password" : "Verify it's your account";
   for (const id of ["verify-message", "newpass-message"]) $(id).textContent = "";
   $("newpass-email").textContent = status.email;
+  $("newpass-practice").hidden = !status.practice;
   $("newpass-username").value = status.email;  // lets a password manager save the new password for this email
   if (!dialog.open) dialog.showModal();
   $(status.verified ? "newpass" : "verify-email").focus();
@@ -1059,6 +1060,7 @@ $("newpass-form").addEventListener("submit", async (event) => {
     $("password").value = "";
     $("password").focus();
     alertInCard("Your password is changed. Sign in with the new one.", false);
+    loadPracticeHint();  // on Alice or Bob, the card now shows the new password
   } catch (error) {
     $("newpass-message").textContent = error.message;
   }

@@ -90,7 +90,7 @@ answer is wrong, look in `board.py`. When the database refuses something, look a
 | `GET /api/password-reset` | anyone | Is a forgotten-password reset waiting in THIS browser: `{"active", "email", "verified", "code", "expires_at"}`. The code is only ever sent to the browser that asked, and the page prints it in that browser's console |
 | `POST /api/password-reset` | anyone | Ask for a 6-digit code: `{"email"}`. Only works in a browser where that account has signed in before (a signed, HttpOnly `taskboard_device` cookie remembers it); everywhere else the answer is the same "this browser hasn't signed in to an account with that email", so nobody can probe for accounts. One code every 30 seconds |
 | `POST /api/password-reset/verify` | anyone | `{"email", "code"}`: both must match. 5 wrong tries cancel the code; it lasts 10 minutes |
-| `POST /api/password-reset/finish` | anyone | After a verified code, in the same browser: `{"new_password", "new_password_again"}` |
+| `POST /api/password-reset/finish` | anyone | After a verified code, in the same browser: `{"new_password", "new_password_again"}`. On Alice or Bob the new password goes onto the sign-in card for everyone (so it must pass the chat's word filter) |
 | `DELETE /api/password-reset` | anyone | Cancel the reset waiting in this browser |
 | `POST /api/profile/password` | signed in | Change your password: `{"current_password", "new_password", "new_password_again"}`. The new one must be 8 characters to 72 bytes and differ from the current one |
 | `PUT /api/profile/avatar-preset` | signed in | Use one of the drawn pictures: `{"preset": "fox"}` (fox, owl, cat, whale, robot, cactus, planet, rocket). For Alice and Bob it's the only kind of picture; an upload answers 403 |

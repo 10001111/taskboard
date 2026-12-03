@@ -11,6 +11,7 @@ import psycopg
 import auth
 import config
 import db
+import moderation
 
 
 class NotAllowed(Exception):
@@ -210,7 +211,10 @@ def change_password(user_id: str, current, new, again=None) -> None:
 
 def set_forgotten_password(user_id: str, new, again) -> None:
     """Give an account a new password WITHOUT the current one: only for a finished forgotten-password check
-    (backend/password_reset.py decides who may). Same rules and the same bcrypt hashing as change_password."""
+    (backend/password_reset.py decides who may). Same rules and the same bcrypt hashing as change_password.
+
+    The practice accounts (Alice, Bob) may use it too, even on the public site: their new password goes straight
+    onto the sign-in card for everyone, so a reset there teaches the feature without locking anybody out."""
     if not isinstance(new, str) or not isinstance(again, str):
         raise auth.AuthError("Type the new password twice.")
     if new != again:
@@ -220,11 +224,18 @@ def set_forgotten_password(user_id: str, new, again) -> None:
     if len(new.encode("utf-8")) > MAX_PASSWORD_BYTES:
         raise auth.AuthError(f"Use a new password of at most {MAX_PASSWORD_BYTES} bytes (bcrypt's limit).")
     if _practice(user_id):
-        raise NotAllowed("Alice's and Bob's passwords are on the sign-in card: practice accounts have nothing to forget.")
+        # Alice's and Bob's password is shown to everyone on the sign-in card, so it has to be fit to show.
+        try:
+            moderation.check(new, "password")
+        except ValueError:
+            raise auth.AuthError("Alice's and Bob's passwords are shown to everyone on the sign-in card, so pick one "
+                                 "without links, email addresses or rude words.") from None
     with db.as_owner() as conn:
         conn.execute(
             "UPDATE auth.users SET encrypted_password = extensions.crypt(%s, extensions.gen_salt('bf')), "
             "updated_at = now() WHERE id = %s", [new, user_id])
+        # On a practice account the sign-in card then shows the new password, so nobody else is locked out.
+        _remember_practice_password(conn, user_id, new)
 
 
 def practice_users() -> list[dict]:
