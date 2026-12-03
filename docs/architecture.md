@@ -87,6 +87,11 @@ answer is wrong, look in `board.py`. When the database refuses something, look a
 | `GET /api/practice-users` | anyone | The practice accounts' current emails and passwords, for the sign-in page's hint. A password is `null` when the website doesn't know a working one (after an administrator resets it, until someone signs in with the new one) |
 | `GET /api/profile` · `PATCH /api/profile` | signed in | Your profile; change your name (`display_name`) |
 | `POST /api/profile/email` | signed in | Change your sign-in email: `{"email", "password"}` (your current password) |
+| `GET /api/password-reset` | anyone | Is a forgotten-password reset waiting in THIS browser: `{"active", "email", "verified", "code", "expires_at"}`. The code is only ever sent to the browser that asked, and the page prints it in that browser's console |
+| `POST /api/password-reset` | anyone | Ask for a 6-digit code: `{"email"}`. Only works in a browser where that account has signed in before (a signed, HttpOnly `taskboard_device` cookie remembers it); everywhere else the answer is the same "this browser hasn't signed in to an account with that email", so nobody can probe for accounts. One code every 30 seconds |
+| `POST /api/password-reset/verify` | anyone | `{"email", "code"}`: both must match. 5 wrong tries cancel the code; it lasts 10 minutes |
+| `POST /api/password-reset/finish` | anyone | After a verified code, in the same browser: `{"new_password", "new_password_again"}` |
+| `DELETE /api/password-reset` | anyone | Cancel the reset waiting in this browser |
 | `POST /api/profile/password` | signed in | Change your password: `{"current_password", "new_password", "new_password_again"}`. The new one must be 8 characters to 72 bytes and differ from the current one |
 | `PUT /api/profile/avatar-preset` | signed in | Use one of the drawn pictures: `{"preset": "fox"}` (fox, owl, cat, whale, robot, cactus, planet, rocket). For Alice and Bob it's the only kind of picture; an upload answers 403 |
 | `GET` · `PUT` · `DELETE /api/profile/avatar` | signed in | Your picture: get it, replace it (the body is the image, PNG, JPEG or WebP, at most 512 KB; its first bytes must match its type), remove it |

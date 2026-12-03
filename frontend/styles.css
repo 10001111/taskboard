@@ -347,6 +347,26 @@ body.has-chat.chat-folded .page, body.has-chat.chat-folded .footer-inner { paddi
 .dot.ok { background: #2e9e5b; }
 .dot.bad { background: #d93025; }
 
+/* forgot your password: the notice under the top bar, the sign-in card's link, and the two windows */
+.notice { background: var(--no-bg); color: var(--no-fg); border-bottom: 1px solid var(--border); font-size: 0.85rem; }
+.notice-inner { max-width: 1240px; margin: 0 auto; padding: 2px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.notice-inner > svg { flex: none; }
+.notice-text { flex: 1 1 240px; padding: 6px 0; line-height: 1.5; }
+.notice .btn-text { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.notice .btn-text:hover { text-decoration-thickness: 2px; }
+kbd { font: 600 0.78rem ui-monospace, Consolas, monospace; padding: 0 5px; border: 1px solid currentColor; border-bottom-width: 2px; border-radius: 4px; white-space: nowrap; }
+.forgot-link { justify-self: start; padding: 0; font-size: 0.9rem; }
+.modal { width: min(440px, calc(100% - 32px)); padding: 24px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: 0 20px 50px var(--shadow); }
+.modal[open] { animation: pop .2s ease; }
+.modal::backdrop { background: rgba(16, 24, 40, 0.45); }
+@keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+.modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.modal-head h2 { font-size: 1.25rem; }
+.modal .form { gap: 14px; }
+.modal-actions { justify-content: flex-end; }
+.step { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 4px; }
+.code-input { font: 700 1.5rem/1 ui-monospace, Consolas, monospace; letter-spacing: .4em; text-align: center; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

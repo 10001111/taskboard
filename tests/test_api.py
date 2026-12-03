@@ -513,3 +513,76 @@ def test_chat_refuses_links_bad_words_long_and_fast_messages(client):
         assert sent.status_code == 201 and sent.get_json()["body"] == "A friendly hello\non two lines"
         too_soon = say_in_chat(client, "And again straight away")
         assert too_soon.status_code == 400 and "3 seconds" in too_soon.get_json()["error"]
+
+
+# --- forgot your password (backend/password_reset.py) -------------------------------------------------------
+
+def _email_then_sign_out(client):
+    email = client.get("/api/me").get_json()["user"]["email"]
+    client.post("/api/signout")
+    return email
+
+
+def test_password_reset_works_only_on_a_computer_that_signed_in_before(client):
+    with new_account(client):  # signing up here makes this test client a computer the account knows
+        email = _email_then_sign_out(client)
+        stranger = website.app.test_client()
+        refused = stranger.post("/api/password-reset", json={"email": email})
+        assert refused.status_code == 400
+        # The same answer for an email that has no account, so nobody can probe for accounts.
+        assert stranger.post("/api/password-reset", json={"email": "nobody-here@example.com"}).get_json() == refused.get_json()
+        stranger.set_cookie("taskboard_device", "forged-value")
+        assert stranger.post("/api/password-reset", json={"email": email}).status_code == 400
+
+        started = client.post("/api/password-reset", json={"email": email}).get_json()
+        code = started["code"]
+        assert started["active"] and len(code) == 6 and code.isdigit() and started["email"] == email
+        assert client.get("/api/password-reset").get_json()["code"] == code  # shown again after a reload
+        assert stranger.get("/api/password-reset").get_json() == {"active": False}  # never on another computer
+        assert stranger.post("/api/password-reset/verify", json={"email": email, "code": code}).status_code == 400
+        assert stranger.post("/api/password-reset/finish", json={
+            "new_password": "stolen-pass-1", "new_password_again": "stolen-pass-1"}).status_code == 400
+
+        new = {"new_password": "a-new-password-1", "new_password_again": "a-new-password-1"}
+        assert client.post("/api/password-reset/finish", json=new).status_code == 400  # code not typed yet
+        wrong = "000000" if code != "000000" else "111111"
+        assert client.post("/api/password-reset/verify", json={"email": email, "code": wrong}).status_code == 400
+        assert client.post("/api/password-reset/verify", json={"email": "other@example.com", "code": code}).status_code == 400
+        verified = client.post("/api/password-reset/verify", json={"email": email, "code": code}).get_json()
+        assert verified["verified"] is True and verified["code"] is None
+        assert client.post("/api/password-reset/finish", json={
+            "new_password": "a-new-password-1", "new_password_again": "different-1"}).status_code == 400
+        done = client.post("/api/password-reset/finish", json=new)
+        assert done.status_code == 200 and done.get_json() == {"email": email}
+        assert client.get("/api/password-reset").get_json() == {"active": False}
+        assert client.post("/api/signin", json={"email": email, "password": "long-enough-1"}).status_code == 400
+        sign_in(client, email, "a-new-password-1")
+
+
+def test_five_wrong_codes_cancel_the_reset(client):
+    with new_account(client):
+        email = _email_then_sign_out(client)
+        code = client.post("/api/password-reset", json={"email": email}).get_json()["code"]
+        wrong = "000000" if code != "000000" else "111111"
+        for left in (4, 3, 2, 1):
+            answer = client.post("/api/password-reset/verify", json={"email": email, "code": wrong}).get_json()
+            assert f"{left} tr" in answer["error"]
+        assert "cancelled" in client.post("/api/password-reset/verify", json={"email": email, "code": wrong}).get_json()["error"]
+        assert client.get("/api/password-reset").get_json() == {"active": False}
+        assert client.post("/api/password-reset/verify", json={"email": email, "code": code}).status_code == 400
+
+
+def test_a_new_code_waits_a_moment_and_signing_in_ends_the_reset(client):
+    with new_account(client):
+        email = _email_then_sign_out(client)
+        assert client.post("/api/password-reset", json={"email": email}).status_code == 200
+        assert client.post("/api/password-reset", json={"email": email}).status_code == 400  # 30 seconds apart
+        sign_in(client, email, "long-enough-1")
+        assert client.get("/api/password-reset").get_json() == {"active": False}
+
+
+def test_practice_accounts_have_no_password_reset(client):
+    email = sign_in_as(client, "alice")
+    client.post("/api/signout")
+    answer = client.post("/api/password-reset", json={"email": email})
+    assert answer.status_code == 400 and "practice" in answer.get_json()["error"]

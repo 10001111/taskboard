@@ -37,7 +37,13 @@ it never asks for anything real, so you can explore freely.
    and each rule with its reason. Fold the sidebar away with the arrow on its left edge when you want the whole
    screen for your board; a badge counts what you missed. Your own account has no chat, because a room of one is a
    diary.
-8. **Dark mode** is one click away in the top bar. **Delete** always takes two clicks, so nothing goes by accident.
+8. **Forgot your password?** Press the link under **Sign in** and type your email. A real website would email you a
+   code; this one prints a 6-digit code in your browser's **console** (press F12 and open the Console tab), and a
+   small notice under the top bar says so. The code only appears in a browser where you have signed in to that
+   account before, never on anyone else's computer, because a reset anyone could ask for would let anyone in. Press
+   **Enter your code** in the notice, type your email and the code, then choose a new password. The code lasts 10
+   minutes and allows 5 wrong tries.
+9. **Dark mode** is one click away in the top bar. **Delete** always takes two clicks, so nothing goes by accident.
 
 The **Announcements** card is news for everyone, signed in or not. Public things stay public; your lists never are.
 
@@ -99,6 +105,7 @@ example-website/
 │   ├── profiles.py           ← service layer: your picture, name, email and password; the practice-user hint
 │   ├── db.py                 ← data layer: the only file that connects to PostgreSQL
 │   ├── chat.py               ← service layer: the practice accounts' chat rooms
+│   ├── password_reset.py     ← forgot your password: a code only for a computer you've signed in on
 │   ├── moderation.py         ← the chat's filter: no links, no swear words or slurs
 │   ├── cache.py              ← optional Redis (a visit counter and a 60-second cache)
 │   └── config.py             ← reads .env

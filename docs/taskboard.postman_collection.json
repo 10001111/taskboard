@@ -184,7 +184,146 @@
       ]
     },
     {
-      "name": "3. Your board",
+      "name": "3. Forgot your password",
+      "item": [
+        {
+          "name": "Ask for a code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/password-reset",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "password-reset"
+              ]
+            },
+            "description": "Only works after this Postman has signed in to the account before (Sign in or Sign up leaves a taskboard_device cookie). The code comes back in the answer.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"me-123@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reset status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/password-reset",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "password-reset"
+              ]
+            },
+            "description": "Is a reset waiting for this client, and until when."
+          }
+        },
+        {
+          "name": "Verify the code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/password-reset/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "password-reset",
+                "verify"
+              ]
+            },
+            "description": "Put the code from 'Ask for a code' here. 5 wrong tries cancel it.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"me-123@example.com\",\n  \"code\": \"000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Choose a new password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/password-reset/finish",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "password-reset",
+                "finish"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"new_password\": \"a-new-password\",\n  \"new_password_again\": \"a-new-password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Cancel the reset",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/password-reset",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "password-reset"
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Your board",
       "item": [
         {
           "name": "Board",
@@ -375,7 +514,7 @@
       ]
     },
     {
-      "name": "4. Practice chat (Alice and Bob only)",
+      "name": "5. Practice chat (Alice and Bob only)",
       "item": [
         {
           "name": "Read the room",

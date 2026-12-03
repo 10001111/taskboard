@@ -191,8 +191,10 @@ function showSignedIn(user) {
     startChat(null);
     showProfile(false);
     loadPracticeHint();
+    loadReset();
     return;
   }
+  showResetNotice({ active: false });  // signing in ends any reset that was waiting (you remembered after all)
   showWho({ email: user.email, display_name: "", has_avatar: false, version: 0 });
   loadProfile();
   loadBoard();
@@ -213,12 +215,13 @@ $("account-form").addEventListener("submit", async (event) => {
 });
 
 // Before signing in, the message box is hidden with the board, so errors show in the sign-in card.
-function alertInCard(text) {
+function alertInCard(text, isError = true) {
   let box = $("account").querySelector(".message");
   if (!box) {
-    box = el("p", { class: "message error", role: "alert" });
+    box = el("p", { class: "message", role: "alert" });
     $("account").append(box);
   }
+  box.classList.toggle("error", isError);
   box.textContent = text;
 }
 
@@ -916,6 +919,148 @@ $("chat-form").addEventListener("submit", async (event) => {
   } finally {
     fitPrompt();
     $("chat-body").focus();
+  }
+});
+
+// --- forgot your password ------------------------------------------------------------------------------
+// The code is printed in THIS browser's console and nowhere else: the server keeps it in this browser's own signed
+// cookie, and only makes one for a browser that has signed in to the account before (backend/password_reset.py).
+
+const reset = { status: { active: false }, timer: null, loggedCode: null };
+
+function untilTime(iso) {
+  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function logResetCode(status) {
+  if (!status.code || reset.loggedCode === status.code) return;
+  reset.loggedCode = status.code;
+  console.log("%cTaskboard: your password reset code", "font-weight:700;font-size:14px;color:#1f7a45");
+  console.log(`%c${status.code}`, "font:700 28px/1.3 ui-monospace,Consolas,monospace;letter-spacing:6px");
+  console.log(`For ${status.email}. Type it in the "Verify it's your account" window (the link is in the notice `
+    + `under the top bar), with your email. It works only in this browser, until ${untilTime(status.expires_at)}.`);
+  console.warn("Never paste anything into this console because someone asked you to: it could hand them your "
+    + "account. Taskboard only ever asks you to READ your code here.");
+}
+
+function showResetNotice(status) {
+  reset.status = status;
+  clearTimeout(reset.timer);
+  const notice = $("reset-notice");
+  if (!status.active || state.user) {
+    notice.hidden = true;
+    return;
+  }
+  const until = untilTime(status.expires_at);
+  if (status.verified) {
+    $("reset-notice-text").replaceChildren(
+      el("strong", { text: `Code accepted for ${status.email}.` }),
+      ` Choose your new password in this browser before ${until}.`);
+    $("reset-notice-open").textContent = "Choose a new password";
+  } else {
+    $("reset-notice-text").replaceChildren(
+      el("strong", { text: `Password reset for ${status.email}.` }),
+      " Your 6-digit code is in this browser's console: press ", el("kbd", { text: "F12" }),
+      " (on a Mac ", el("kbd", { text: "Option+Cmd+J" }), ") and open the ", el("strong", { text: "Console" }),
+      ` tab. It works only in this browser, on this computer, until ${until}.`);
+    $("reset-notice-open").textContent = "Enter your code";
+  }
+  notice.hidden = false;
+  logResetCode(status);
+  // When the 10 minutes run out, ask again: the server forgets the code, and the notice goes away.
+  reset.timer = setTimeout(loadReset, Math.max(new Date(status.expires_at) - Date.now(), 0) + 1000);
+}
+
+async function loadReset() {
+  try {
+    showResetNotice(await api("GET", "/api/password-reset"));
+  } catch {
+    // No notice is better than a broken one; the sign-in card still works.
+  }
+}
+
+function openResetDialog() {
+  const status = reset.status;
+  if (!status.active) return;
+  const dialog = $("reset-dialog");
+  $("verify-form").hidden = status.verified;
+  $("newpass-form").hidden = !status.verified;
+  $("reset-step").textContent = status.verified ? "Step 2 of 2" : "Step 1 of 2";
+  $("reset-title").textContent = status.verified ? "Choose a new password" : "Verify it's your account";
+  for (const id of ["verify-message", "newpass-message"]) $(id).textContent = "";
+  $("newpass-email").textContent = status.email;
+  $("newpass-username").value = status.email;  // lets a password manager save the new password for this email
+  if (!dialog.open) dialog.showModal();
+  $(status.verified ? "newpass" : "verify-email").focus();
+}
+
+for (const button of document.querySelectorAll("dialog [data-close]")) {
+  button.addEventListener("click", () => button.closest("dialog").close());
+}
+
+$("forgot-open").addEventListener("click", () => {
+  $("forgot-email").value = $("email").value;
+  $("forgot-message").textContent = "";
+  $("forgot-dialog").showModal();
+  $("forgot-email").focus();
+});
+
+$("forgot-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    const status = await api("POST", "/api/password-reset", { email: $("forgot-email").value });
+    $("forgot-dialog").close();
+    showResetNotice(status);
+    $("reset-notice-open").focus();
+  } catch (error) {
+    $("forgot-message").textContent = error.message;
+  }
+});
+
+$("reset-notice-open").addEventListener("click", openResetDialog);
+
+$("reset-notice-cancel").addEventListener("click", async () => {
+  await api("DELETE", "/api/password-reset").catch(() => {});
+  showResetNotice({ active: false });
+});
+
+$("verify-code").addEventListener("input", (event) => {
+  event.target.value = event.target.value.replace(/\D/g, "").slice(0, 6);  // digits only, as you type
+});
+
+$("verify-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    const status = await api("POST", "/api/password-reset/verify",
+      { email: $("verify-email").value, code: $("verify-code").value });
+    $("verify-code").value = "";
+    showResetNotice(status);
+    openResetDialog();  // the same window moves on to step 2
+  } catch (error) {
+    $("verify-message").textContent = error.message;
+    const status = await api("GET", "/api/password-reset").catch(() => null);
+    if (status && !status.active) {  // five wrong tries, or the time ran out: the reset is gone
+      $("reset-dialog").close();
+      showResetNotice(status);
+      alertInCard(error.message);
+    }
+  }
+});
+
+$("newpass-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    const done = await api("POST", "/api/password-reset/finish",
+      { new_password: $("newpass").value, new_password_again: $("newpass-again").value });
+    $("newpass").value = $("newpass-again").value = "";
+    $("reset-dialog").close();
+    showResetNotice({ active: false });
+    $("email").value = done.email;
+    $("password").value = "";
+    $("password").focus();
+    alertInCard("Your password is changed. Sign in with the new one.", false);
+  } catch (error) {
+    $("newpass-message").textContent = error.message;
   }
 });
 

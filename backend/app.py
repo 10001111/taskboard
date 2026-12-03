@@ -22,6 +22,7 @@ import cache
 import chat
 import config
 import db
+import password_reset
 import profiles
 
 settings = config.load()
@@ -129,6 +130,11 @@ def auth_error(exc):
     return jsonify(error=str(exc)), 400
 
 
+@app.errorhandler(password_reset.ResetError)
+def reset_error(exc):
+    return jsonify(error=str(exc)), 400
+
+
 @app.errorhandler(profiles.NotAllowed)
 def not_allowed(exc):
     return jsonify(error=str(exc)), 403
@@ -190,7 +196,7 @@ def signup():
     user = auth.sign_up(data.get("email", ""), data.get("password", ""), settings.max_accounts)
     session.clear()
     session["user_id"], session["email"] = user["id"], user["email"]
-    return jsonify(user), 201
+    return _remember_this_computer(jsonify(user), user["id"]), 201
 
 
 @app.post("/api/signin")
@@ -200,12 +206,51 @@ def signin():
     profiles.remember_practice_password(user["id"], data.get("password", ""))  # practice accounts only
     session.clear()
     session["user_id"], session["email"] = user["id"], user["email"]
-    return jsonify(user)
+    return _remember_this_computer(jsonify(user), user["id"])
+
+
+def _remember_this_computer(response, user_id):
+    """This browser now counts as one of the account's computers: only here can a forgotten password be reset."""
+    password_reset.remember_device(response, settings.secret_key, request.cookies.get(password_reset.DEVICE_COOKIE),
+                                   user_id, secure=config.online())
+    return response
 
 
 @app.post("/api/signout")
 def signout():
     session.clear()
+    return jsonify(ok=True)
+
+
+# --- API: forgot your password (backend/password_reset.py explains why it only works on your own computer) ------
+
+@app.get("/api/password-reset")
+def reset_status():
+    """Is a reset waiting in THIS browser? The page asks on every load, to show the notice and print the code."""
+    return jsonify(password_reset.status(session))
+
+
+@app.post("/api/password-reset")
+def reset_start():
+    devices = password_reset.device_accounts(settings.secret_key, request.cookies.get(password_reset.DEVICE_COOKIE))
+    return jsonify(password_reset.start(session, body().get("email"), devices))
+
+
+@app.post("/api/password-reset/verify")
+def reset_verify():
+    data = body()
+    return jsonify(password_reset.verify(session, data.get("email"), data.get("code")))
+
+
+@app.post("/api/password-reset/finish")
+def reset_finish():
+    data = body()
+    return jsonify(password_reset.finish(session, data.get("new_password"), data.get("new_password_again")))
+
+
+@app.delete("/api/password-reset")
+def reset_cancel():
+    password_reset.cancel(session)
     return jsonify(ok=True)
 
 

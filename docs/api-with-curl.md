@@ -188,7 +188,34 @@ The same rules apply as on the page: 300 characters, one message every 3 seconds
 
 ---
 
-## 7. Signing out, and seeing everything
+## 7. Forgot your password, from curl
+
+The website prints a reset code in the browser's console. curl has no console, so the code arrives in the answer
+instead, and the rule is the same: **a code only comes to a client that has signed in to the account before**. For
+curl, "this computer" is your cookie jar: signing in or signing up leaves a `taskboard_device` cookie in it.
+
+```bash
+curl -b jar.txt -c jar.txt --json '{"email":"me-123@example.com"}' $B/api/password-reset
+```
+
+```
+{"active":true,"code":"482913","email":"me-123@example.com","expires_at":"...","verified":false}
+```
+
+Then prove it's yours (the email and the code together), and choose the new password:
+
+```bash
+curl -b jar.txt -c jar.txt --json '{"email":"me-123@example.com","code":"482913"}' $B/api/password-reset/verify
+curl -b jar.txt -c jar.txt --json '{"new_password":"a-new-password","new_password_again":"a-new-password"}' $B/api/password-reset/finish
+```
+
+Both `-b` and `-c` this time: the reset lives in your session cookie, and each answer updates it. Try the first
+command without `-b jar.txt` (a stranger with no jar): no code, only "This browser hasn't signed in to an account
+with that email". That refusal is the whole security of the feature.
+
+---
+
+## 8. Signing out, and seeing everything
 
 ```bash
 curl -b jar.txt -X POST $B/api/signout
@@ -209,7 +236,7 @@ nothing more than this.
 
 ---
 
-## 8. What the answers mean
+## 9. What the answers mean
 
 | Code | Means | What to do |
 |---|---|---|
@@ -223,7 +250,7 @@ nothing more than this.
 
 ---
 
-## 9. Postman instead
+## 10. Postman instead
 
 1. Install Postman and open it.
 2. **Import** → choose `docs/taskboard.postman_collection.json` from this folder.

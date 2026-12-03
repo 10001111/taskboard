@@ -53,6 +53,17 @@
     </nav>
   </header>
 
+  <!-- Forgot-password notice: a thin bar under the top bar while a reset is waiting in THIS browser. It says where
+       the code is (this browser's console) and opens the window where you type it. app.js fills in the text. -->
+  <div id="reset-notice" class="notice" role="status" aria-live="polite" hidden>
+    <div class="notice-inner">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      <p id="reset-notice-text" class="notice-text"></p>
+      <button type="button" id="reset-notice-open" class="btn-text">Enter your code</button>
+      <button type="button" id="reset-notice-cancel" class="btn-text">Cancel</button>
+    </div>
+  </div>
+
   <main id="main" class="page">
     <!-- Signed out: a short welcome and the sign-in card, side by side. -->
     <section id="welcome" class="welcome" aria-labelledby="welcome-title">
@@ -84,6 +95,7 @@
             <button type="submit" class="btn-primary" data-action="signin">Sign in</button>
             <button type="submit" class="btn" data-action="signup">Create account</button>
           </div>
+          <button type="button" id="forgot-open" class="btn-text forgot-link">Forgot your password?</button>
         </form>
       </section>
     </section>
@@ -319,6 +331,62 @@
         service: never enter real personal details here.</span>
     </div>
   </footer>
+
+  <!-- Forgot your password, window 1: ask for a code. backend/password_reset.py explains why a code only reaches a
+       browser that has signed in to the account before, and never any other computer. -->
+  <dialog id="forgot-dialog" class="modal" aria-labelledby="forgot-title">
+    <form id="forgot-form" class="form">
+      <div class="modal-head">
+        <h2 id="forgot-title">Forgot your password?</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <p class="muted small">Type your account's email. If this browser has signed in to that account before, it gets a
+        6-digit code, and only this browser does: you'll find it in the browser's console. A reset that worked on any
+        computer would work for anyone, so it stays on the one you use.</p>
+      <label>Email <input id="forgot-email" type="email" autocomplete="username" required></label>
+      <p id="forgot-message" class="message error" role="alert"></p>
+      <div class="row modal-actions">
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button type="submit" class="btn-primary">Send me a code</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Forgot your password, window 2, opened from the notice: prove it's your account (email + code), then choose a
+       new password. -->
+  <dialog id="reset-dialog" class="modal" aria-labelledby="reset-title">
+    <div class="modal-head">
+      <div>
+        <p id="reset-step" class="step">Step 1 of 2</p>
+        <h2 id="reset-title">Verify it's your account</h2>
+      </div>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <form id="verify-form" class="form">
+      <p class="muted small">Type the email you asked for and the 6-digit code from this browser's console. Together
+        they show the request is yours: the email says which account, the code says you're at its computer.</p>
+      <label>Email <input id="verify-email" type="email" autocomplete="username" required></label>
+      <label>6-digit code <input id="verify-code" class="code-input" type="text" inputmode="numeric"
+             autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+      <p id="verify-message" class="message error" role="alert"></p>
+      <div class="row modal-actions">
+        <button type="button" class="btn" data-close>Later</button>
+        <button type="submit" class="btn-primary">Verify</button>
+      </div>
+    </form>
+    <form id="newpass-form" class="form" hidden>
+      <p class="muted small">Choose a new password for <strong id="newpass-email"></strong>. At least 8 characters: a
+        short sentence is easier to remember and harder to guess than one word.</p>
+      <input id="newpass-username" type="email" autocomplete="username" hidden>
+      <label>New password <input id="newpass" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label>New password again <input id="newpass-again" type="password" autocomplete="new-password" minlength="8" required></label>
+      <p id="newpass-message" class="message error" role="alert"></p>
+      <div class="row modal-actions">
+        <button type="button" class="btn" data-close>Later</button>
+        <button type="submit" class="btn-primary">Save new password</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="/app.js"></script>
 </body>

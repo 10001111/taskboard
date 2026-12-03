@@ -208,6 +208,25 @@ def change_password(user_id: str, current, new, again=None) -> None:
         raise auth.AuthError("Your current password isn't right, so the password wasn't changed.")
 
 
+def set_forgotten_password(user_id: str, new, again) -> None:
+    """Give an account a new password WITHOUT the current one: only for a finished forgotten-password check
+    (backend/password_reset.py decides who may). Same rules and the same bcrypt hashing as change_password."""
+    if not isinstance(new, str) or not isinstance(again, str):
+        raise auth.AuthError("Type the new password twice.")
+    if new != again:
+        raise auth.AuthError("The two new passwords aren't the same.")
+    if len(new) < auth.MIN_PASSWORD:
+        raise auth.AuthError(f"Use a new password of at least {auth.MIN_PASSWORD} characters.")
+    if len(new.encode("utf-8")) > MAX_PASSWORD_BYTES:
+        raise auth.AuthError(f"Use a new password of at most {MAX_PASSWORD_BYTES} bytes (bcrypt's limit).")
+    if _practice(user_id):
+        raise NotAllowed("Alice's and Bob's passwords are on the sign-in card: practice accounts have nothing to forget.")
+    with db.as_owner() as conn:
+        conn.execute(
+            "UPDATE auth.users SET encrypted_password = extensions.crypt(%s, extensions.gen_salt('bf')), "
+            "updated_at = now() WHERE id = %s", [new, user_id])
+
+
 def practice_users() -> list[dict]:
     """The practice accounts as they are NOW, for the sign-in page's hint: if Alice changes her email on the
     website, the hint shows the new one. Read as the owner, because anon may not read auth.users.
