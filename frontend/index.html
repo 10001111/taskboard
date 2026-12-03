@@ -251,6 +251,8 @@
       aria-label="Fold the chat away">
       <span class="chat-toggle-arrow" aria-hidden="true">&rsaquo;</span>
       <span class="chat-toggle-label">Chat</span>
+      <span id="chat-online-badge" class="chat-online-badge" aria-label="Online visitors: unknown"
+        title="Connected visitors, including AFK">?</span>
       <span id="chat-unread" class="chat-unread" hidden></span>
     </button>
     <div id="chat-panel" class="chat-panel">
@@ -273,6 +275,12 @@
 
       <!-- Tab 1: the conversation fills the sidebar; the prompt bar stays at the bottom, below the messages. -->
       <div id="chat-room" class="chat-room" role="tabpanel" aria-labelledby="chat-tab-room">
+        <details class="chat-presence">
+          <summary id="chat-online-count">Online visitors: unknown</summary>
+          <p>Includes AFK visitors. Counts browser sessions, not necessarily different people.</p>
+          <ul id="chat-visitors" aria-label="Visitor statuses"></ul>
+          <p id="chat-presence-error" class="message error" role="status"></p>
+        </details>
         <ol id="chat-log" class="chat-log" aria-live="polite" aria-label="Messages"></ol>
         <form id="chat-form" class="prompt-bar">
           <label for="chat-body" class="sr-only">Message</label>

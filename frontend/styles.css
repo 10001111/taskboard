@@ -281,6 +281,8 @@ html[data-theme="dark"] .eyebrow { color: #7fd1a0; }
 .chat-toggle-label { writing-mode: vertical-rl; transform: rotate(180deg); letter-spacing: .08em; }
 .chat-unread { min-width: 22px; padding: 2px 6px; border-radius: 999px; background: var(--primary); color: #fff;
   font-size: 0.75rem; }
+.chat-online-badge { min-width: 22px; text-align: center; padding: 2px 4px; border-radius: 999px;
+  background: var(--surface); color: var(--text); font-size: 0.75rem; }
 .chat-panel { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
 .chat-sidebar.folded .chat-panel { display: none; }
 .chat-head { flex: 0 0 auto; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 10px;
@@ -297,6 +299,12 @@ html[data-theme="dark"] .eyebrow { color: #7fd1a0; }
 /* Tab 1: the messages take every pixel the prompt bar doesn't need. */
 .chat-room { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .chat-room[hidden] { display: none; }
+.chat-presence { flex: 0 0 auto; padding: 8px 16px; border-bottom: 1px solid var(--border); font-size: 0.8rem; }
+.chat-presence summary { cursor: pointer; font-weight: 700; }
+.chat-presence p { margin: 6px 0; color: var(--muted); }
+.chat-presence ul { max-height: 120px; overflow-y: auto; margin: 6px 0; padding-left: 20px; }
+.chat-presence li { overflow-wrap: anywhere; }
+.chat-presence .error { color: var(--hi-fg); }
 .chat-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 14px 16px;
   display: flex; flex-direction: column; gap: 12px; }
 .chat-log:empty::before { content: "No messages yet. Say hello: someone else may be signed in right now.";

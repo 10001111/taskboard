@@ -515,6 +515,62 @@ def test_chat_refuses_links_bad_words_long_and_fast_messages(client):
         assert too_soon.status_code == 400 and "3 seconds" in too_soon.get_json()["error"]
 
 
+def test_chat_presence_tracks_visitors_and_keeps_rooms_separate():
+    first, second, bob = (website.app.test_client() for _ in range(3))
+    senders = []
+    try:
+        for client, name in ((first, "alice"), (second, "alice"), (bob, "bob")):
+            sign_in_as(client, name)
+            with client.session_transaction() as session:
+                senders.append(session["chat_sender"])
+
+        assert first.post("/api/chat/presence", json={"nickname": "Test First", "idle_seconds": 0}).status_code == 200
+        before_afk = second.post("/api/chat/presence", json={"nickname": "Test Second", "idle_seconds": 299})
+        assert next(v for v in before_afk.get_json()["visitors"] if v["mine"])["status"] == "online"
+        response = second.post("/api/chat/presence", json={"nickname": "Test Second", "idle_seconds": 300})
+        assert response.status_code == 200, response.get_json()
+        answer = response.get_json()
+        visitors = {v["nickname"]: v for v in answer["visitors"] if v["nickname"].startswith("Test ")}
+        assert visitors["Test First"] == {"nickname": "Test First", "status": "online", "mine": False}
+        assert visitors["Test Second"] == {"nickname": "Test Second", "status": "afk", "mine": True}
+        assert answer["online_count"] == sum(v["status"] != "offline" for v in answer["visitors"])
+        assert answer["online_count"] >= 2
+        other = bob.post("/api/chat/presence", json={"nickname": "Test Bob", "idle_seconds": 0}).get_json()
+        assert all(v["nickname"] not in ("Test First", "Test Second") for v in other["visitors"])
+
+        with website.db.as_owner() as conn:
+            conn.execute("UPDATE public.chat_presence SET last_seen = now() - interval '91 seconds' "
+                         "WHERE sender = %s", [senders[0]])
+        answer = second.post("/api/chat/presence", json={"nickname": "Test Second", "idle_seconds": 0}).get_json()
+        assert next(v for v in answer["visitors"] if v["nickname"] == "Test First")["status"] == "offline"
+        assert next(v for v in answer["visitors"] if v["nickname"] == "Test Second")["status"] == "online"
+
+        with website.db.as_owner() as conn:
+            conn.execute("UPDATE public.chat_presence SET last_seen = now() - interval '989 seconds' "
+                         "WHERE sender = %s", [senders[0]])
+        answer = second.post("/api/chat/presence", json={"nickname": "Test Second", "idle_seconds": 0}).get_json()
+        assert next(v for v in answer["visitors"] if v["nickname"] == "Test First")["status"] == "offline"
+        with website.db.as_owner() as conn:
+            conn.execute("UPDATE public.chat_presence SET last_seen = now() - interval '991 seconds' "
+                         "WHERE sender = %s", [senders[0]])
+        answer = second.post("/api/chat/presence", json={"nickname": "Test Second", "idle_seconds": 0}).get_json()
+        assert all(v["nickname"] != "Test First" for v in answer["visitors"])
+    finally:
+        if senders:
+            with website.db.as_owner() as conn:
+                conn.execute("DELETE FROM public.chat_presence WHERE sender = ANY(%s)", [senders])
+
+
+def test_chat_presence_rejects_invalid_input_and_other_accounts(client):
+    assert client.post("/api/chat/presence", json={"nickname": "", "idle_seconds": 0}).status_code == 401
+    with new_account(client):
+        assert client.post("/api/chat/presence", json={"nickname": "", "idle_seconds": 0}).status_code == 403
+    sign_in_as(client, "alice")
+    for idle in (-1, 86401, True, "0", None):
+        assert client.post("/api/chat/presence", json={"nickname": "", "idle_seconds": idle}).status_code == 400
+    assert client.post("/api/chat/presence", json={"nickname": "b!tch", "idle_seconds": 0}).status_code == 400
+
+
 # --- forgot your password (backend/password_reset.py) -------------------------------------------------------
 
 def _email_then_sign_out(client):

@@ -34,7 +34,10 @@ it never asks for anything real, so you can explore freely.
    to the same practice account shares one room, and the conversation fills the whole sidebar. Make up a nickname
    in the field at the top, then type in the prompt bar at the bottom: Enter sends, Shift+Enter starts a new line.
    The **Rules & info** tab explains who is in the room, the roles (everyone is equal; the filter is the referee)
-   and each rule with its reason. Fold the sidebar away with the arrow on its left edge when you want the whole
+   and each rule with its reason. The sidebar counts connected browser sessions (including AFK), not necessarily
+   different people; open the count in Chat to see visitors' Online, AFK and Offline statuses. AFK means five
+   minutes without activity. A visitor becomes Offline after 90 seconds without a heartbeat and remains listed for
+   15 minutes; sleeping or disconnected browsers may therefore appear offline. Fold the sidebar away with the arrow on its left edge when you want the whole
    screen for your board; a badge counts what you missed. Your own account has no chat, because a room of one is a
    diary.
 8. **Forgot your password?** Press the link under **Sign in** and type your email. A real website would email you a
@@ -120,6 +123,7 @@ example-website/
 │   ├── 05_profiles.sql       ← names and pictures, private to each account
 │   ├── 06_avatar_presets.sql ← the drawn pictures
 │   ├── 07_chat.sql           ← a chat room for each practice account
+│   ├── 08_chat_presence.sql  ← room-scoped visitor presence
 │   └── move_to_online.ps1    ← copies this computer's data to an empty online database
 ├── tests/test_api.py         ← automatic checks of the API and of the privacy rules
 └── docs/
@@ -143,7 +147,7 @@ You need **PostgreSQL 16 or later** (with `psql`, which comes with it) and **Pyt
 2. **Build the tables.** In this folder, run the SQL files in order, as the owner (it asks for the password):
 
    ```powershell
-   foreach ($f in "00_setup", "01_schema", "02_seed", "04_kanban_upgrade", "05_profiles", "06_avatar_presets", "07_chat") {
+   foreach ($f in "00_setup", "01_schema", "02_seed", "04_kanban_upgrade", "05_profiles", "06_avatar_presets", "07_chat", "08_chat_presence") {
        psql "postgresql://taskboard_owner@localhost:5432/taskboard" -v ON_ERROR_STOP=1 -f "database\$f.sql"
    }
    ```
@@ -202,7 +206,7 @@ Setting it up, once:
 
 1. **The database.** In Vercel, open the project → **Storage** → **Create Database** → **Neon** (free). Vercel adds
    `DATABASE_URL` and `DATABASE_URL_UNPOOLED` to the project by itself; the website uses the unpooled one.
-2. **The tables.** Run the same files as on your computer (`00`, `01`, `02`, `04`, `05`, `06`, `07`), as the owner
+2. **The tables.** Run the same files as on your computer (`00`, `01`, `02`, `04`, `05`, `06`, `07`, `08`), as the owner
    (`neondb_owner`), with the address from Neon's **Connect** box. `00_setup.sql` needs no superuser, which is
    exactly what Neon doesn't give. **Or move your computer's data there instead**:
    `.\database\move_to_online.ps1 -Target "postgresql://neondb_owner@<host>/neondb"` builds the same tables in an
@@ -210,6 +214,8 @@ Setting it up, once:
    never saves it, and only reads your computer's database.
 3. **The secret key.** Project → **Settings** → **Environment Variables**: `SECRET_KEY` = a long random value
    (`python -c "import secrets; print(secrets.token_hex(32))"`), and `TASKBOARD_ONLINE` = `1`. Then **Redeploy**.
+
+For an existing database, run `database/08_chat_presence.sql` as its owner before deploying the presence update.
 
 ## Safety
 

@@ -26,6 +26,9 @@ MAX_NICKNAME = 24
 KEEP = 100                # messages kept per room; older ones are deleted
 SECONDS_BETWEEN = 3       # per visitor
 ROOM_BURST = (8, 10)      # at most 8 messages per room in any 10 seconds, whoever sends them
+OFFLINE_SECONDS = 90
+AFK_SECONDS = 300
+OFFLINE_KEEP_SECONDS = 900
 
 
 def room(user_id: str) -> str:
@@ -74,6 +77,41 @@ def messages(user_id: str, sender: str | None, after: int = 0) -> dict:
         "messages": [{"id": r["id"], "nickname": r["nickname"], "body": r["body"],
                       "created_at": r["created_at"].isoformat(), "mine": bool(sender) and r["sender"] == sender}
                      for r in reversed(rows)],
+    }
+
+
+def presence(user_id: str, sender: str, nickname, idle_seconds) -> dict:
+    """Refresh this browser's presence and return the room's visitors, without exposing sender ids."""
+    room(user_id)
+    if not isinstance(idle_seconds, int) or isinstance(idle_seconds, bool) or not 0 <= idle_seconds <= 86400:
+        raise ValueError("idle_seconds must be a whole number from 0 to 86400.")
+    if nickname is None or (isinstance(nickname, str) and not nickname.strip()):
+        nickname = "Visitor"
+    else:
+        nickname = _clean(nickname, MAX_NICKNAME, "nickname")
+    with db.as_role("authenticated", user_id) as conn:
+        conn.execute(
+            "DELETE FROM public.chat_presence WHERE last_seen < now() - make_interval(secs => %s)",
+            [OFFLINE_SECONDS + OFFLINE_KEEP_SECONDS],
+        )
+        conn.execute(
+            "INSERT INTO public.chat_presence (sender, nickname, last_seen, last_active) "
+            "VALUES (%s, %s, now(), now() - make_interval(secs => %s)) "
+            "ON CONFLICT (user_id, sender) DO UPDATE SET nickname = EXCLUDED.nickname, "
+            "last_seen = EXCLUDED.last_seen, last_active = EXCLUDED.last_active",
+            [sender, nickname, idle_seconds],
+        )
+        rows = conn.execute(
+            "SELECT sender, nickname, CASE "
+            "WHEN last_seen <= now() - make_interval(secs => %s) THEN 'offline' "
+            "WHEN last_active <= now() - make_interval(secs => %s) THEN 'afk' "
+            "ELSE 'online' END AS status FROM public.chat_presence ORDER BY nickname, sender",
+            [OFFLINE_SECONDS, AFK_SECONDS],
+        ).fetchall()
+    return {
+        "online_count": sum(row["status"] != "offline" for row in rows),
+        "visitors": [{"nickname": row["nickname"], "status": row["status"], "mine": row["sender"] == sender}
+                     for row in rows],
     }
 
 

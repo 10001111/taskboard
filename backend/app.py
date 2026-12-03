@@ -101,9 +101,10 @@ def database_not_upgraded(exc):
 
 @app.errorhandler(psycopg.errors.UndefinedTable)
 def table_missing(exc):
-    # Profiles need the table that database/05_profiles.sql creates, the chat the one 07_chat.sql creates.
+    # Profiles, chat messages and chat presence each have their own database upgrade.
     log.error("table missing: %s", str(exc).splitlines()[0] if str(exc) else "")
-    file = "07_chat.sql" if "chat_messages" in str(exc) else "05_profiles.sql"
+    file = ("08_chat_presence.sql" if "chat_presence" in str(exc)
+            else "07_chat.sql" if "chat_messages" in str(exc) else "05_profiles.sql")
     return jsonify(error=f"The website's database is missing an update (database/{file}). "
                          "Please tell the site's owner; your data is safe in the meantime."), 500
 
@@ -206,6 +207,7 @@ def signin():
     profiles.remember_practice_password(user["id"], data.get("password", ""))  # practice accounts only
     session.clear()
     session["user_id"], session["email"] = user["id"], user["email"]
+    session["chat_sender"] = chat.new_sender()
     return _remember_this_computer(jsonify(user), user["id"])
 
 
@@ -389,7 +391,7 @@ def delete_avatar():
 # --- API: the practice accounts' chat (backend/chat.py) -------------------------------------------------
 
 def _chat_sender() -> str:
-    """This visitor's random sender id, made on first use and kept in their signed cookie."""
+    """This visitor's random sender id, kept in their signed cookie."""
     if "chat_sender" not in session:
         session["chat_sender"] = chat.new_sender()
     return session["chat_sender"]
@@ -415,6 +417,14 @@ def post_chat():
                         session.get("chat_last_sent"))
     session["chat_last_sent"] = time.time()
     return jsonify(message), 201
+
+
+@app.post("/api/chat/presence")
+@signed_in
+def chat_presence():
+    data = body()
+    return jsonify(chat.presence(session["user_id"], _chat_sender(), data.get("nickname"),
+                                 data.get("idle_seconds")))
 
 
 if __name__ == "__main__":

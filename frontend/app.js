@@ -755,18 +755,69 @@ $("slow").addEventListener("click", async () => {
 // seconds (only those after the last one it has), and stops asking while the tab is hidden: no point talking to an
 // empty room. The sidebar folds away to a slim strip; while folded, a badge counts what you missed.
 
-const chat = { open: false, lastId: 0, timer: null, unread: 0, busy: false };
+const chat = { open: false, generation: 0, lastId: 0, timer: null, presenceTimer: null,
+  unread: 0, busy: false, presenceBusy: false };
 const CHAT_EVERY_MS = 4000;
+const PRESENCE_EVERY_MS = 15000;
+const CHAT_ACTIVITY_KEY = "taskboard.chatActivity";
+
+function recordChatActivity() {
+  if (!chat.open) return;
+  const now = Date.now();
+  if (now - (Number(localStorage.getItem(CHAT_ACTIVITY_KEY)) || 0) >= 5000) {
+    localStorage.setItem(CHAT_ACTIVITY_KEY, String(now));
+  }
+}
+
+for (const event of ["pointerdown", "pointermove", "keydown", "scroll", "touchstart"]) {
+  window.addEventListener(event, recordChatActivity, { passive: true });
+}
+
+async function pollPresence() {
+  if (!chat.open || chat.presenceBusy) return;
+  const generation = chat.generation;
+  chat.presenceBusy = true;
+  try {
+    const lastActivity = Number(localStorage.getItem(CHAT_ACTIVITY_KEY)) || Date.now();
+    const idleSeconds = Math.min(86400, Math.max(0, Math.floor((Date.now() - lastActivity) / 1000)));
+    const answer = await api("POST", "/api/chat/presence", {
+      nickname: $("chat-nickname").value.trim(), idle_seconds: idleSeconds,
+    });
+    if (!chat.open || chat.generation !== generation) return;
+    $("chat-online-count").textContent = `${answer.online_count} online (including AFK)`;
+    $("chat-online-badge").textContent = String(answer.online_count);
+    $("chat-online-badge").setAttribute("aria-label", `${answer.online_count} online visitors, including AFK`);
+    labelChatToggle();
+    $("chat-visitors").replaceChildren(...answer.visitors.map((visitor) =>
+      el("li", { text: `${visitor.nickname}${visitor.mine ? " (you)" : ""}: ${visitor.status.toUpperCase()}` })));
+    $("chat-presence-error").textContent = "";
+  } catch (error) {
+    if (!chat.open || chat.generation !== generation) return;
+    $("chat-online-count").textContent = "Online visitors: unknown";
+    $("chat-online-badge").textContent = "?";
+    $("chat-online-badge").setAttribute("aria-label", "Online visitors: unknown");
+    labelChatToggle();
+    $("chat-visitors").replaceChildren();
+    $("chat-presence-error").textContent = error.message;
+  } finally {
+    if (chat.generation === generation) chat.presenceBusy = false;
+  }
+}
 
 function chatFolded() {
   return $("chat").classList.contains("folded");
+}
+
+function labelChatToggle() {
+  const action = chatFolded() ? "Open the chat" : "Fold the chat away";
+  $("chat-toggle").setAttribute("aria-label", `${action}. ${$("chat-online-badge").getAttribute("aria-label")}`);
 }
 
 function setChatFolded(folded) {
   $("chat").classList.toggle("folded", folded);
   document.body.classList.toggle("chat-folded", folded);
   $("chat-toggle").setAttribute("aria-expanded", String(!folded));
-  $("chat-toggle").setAttribute("aria-label", folded ? "Open the chat" : "Fold the chat away");
+  labelChatToggle();
   localStorage.setItem("taskboard.chatFolded", folded ? "1" : "0");
   if (!folded) {
     chat.unread = 0;
@@ -811,17 +862,19 @@ function addChatMessages(messages) {
 
 async function pollChat() {
   if (!chat.open || chat.busy || document.hidden) return;
+  const generation = chat.generation;
   chat.busy = true;
   try {
     const answer = await api("GET", `/api/chat?after=${chat.lastId}`);
+    if (!chat.open || chat.generation !== generation) return;
     const room = answer.room.charAt(0).toUpperCase() + answer.room.slice(1);
     $("chat-title").textContent = `${room}'s room`;
     $("chat-body").placeholder = `Message everyone signed in as ${room}…`;
     addChatMessages(answer.messages);
   } catch (error) {
-    $("chat-message").textContent = error.message;
+    if (chat.open && chat.generation === generation) $("chat-message").textContent = error.message;
   } finally {
-    chat.busy = false;
+    if (chat.generation === generation) chat.busy = false;
   }
 }
 
@@ -829,10 +882,19 @@ function startChat(profile) {
   const wanted = Boolean(profile && profile.practice);
   if (wanted === chat.open) return;
   chat.open = wanted;
+  chat.generation += 1;
+  chat.busy = false;
+  chat.presenceBusy = false;
   $("chat").hidden = !wanted;
   document.body.classList.toggle("has-chat", wanted);
   clearInterval(chat.timer);
+  clearInterval(chat.presenceTimer);
   $("chat-log").replaceChildren();
+  $("chat-visitors").replaceChildren();
+  $("chat-online-count").textContent = "Online visitors: unknown";
+  $("chat-online-badge").textContent = "?";
+  $("chat-online-badge").setAttribute("aria-label", "Online visitors: unknown");
+  $("chat-presence-error").textContent = "";
   chat.lastId = 0;
   chat.unread = 0;
   if (!wanted) {
@@ -841,18 +903,23 @@ function startChat(profile) {
   }
   $("chat-title").textContent = "Chat room";
   $("chat-nickname").value = localStorage.getItem("taskboard.chatNickname") || "";
+  localStorage.setItem(CHAT_ACTIVITY_KEY, String(Date.now()));
   showChatTab("chat-room");
   fitPrompt();
   setChatFolded(localStorage.getItem("taskboard.chatFolded") === "1");
   placeChat();
   pollChat();
+  pollPresence();
   chat.timer = setInterval(pollChat, CHAT_EVERY_MS);
+  chat.presenceTimer = setInterval(pollPresence, PRESENCE_EVERY_MS);
 }
 
 $("chat-toggle").addEventListener("click", () => setChatFolded(!chatFolded()));
 window.addEventListener("scroll", placeChat, { passive: true });
 window.addEventListener("resize", placeChat);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) pollChat(); });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) { pollChat(); pollPresence(); }
+});
 
 // Two tabs in the sidebar: the conversation, and the rules with the reasons behind them.
 function showChatTab(which) {
@@ -878,6 +945,7 @@ for (const id of ["chat-tab-room", "chat-tab-info"]) {
 // The nickname is a name tag, not a password: remembered in this browser as soon as it's typed.
 $("chat-nickname").addEventListener("change", () => {
   localStorage.setItem("taskboard.chatNickname", $("chat-nickname").value.trim());
+  pollPresence();
 });
 
 // The prompt bar: it grows with the text (up to a few lines), counts characters, and sends on Enter.
