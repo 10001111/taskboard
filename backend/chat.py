@@ -15,8 +15,8 @@ The chat is public (anyone who reads the sign-in card can join), so it protects 
 every few seconds per visitor, no links, no common swear words or slurs, and only the latest messages are kept.
 """
 import secrets
+import string
 import time
-import unicodedata
 
 import db
 import moderation
@@ -30,7 +30,7 @@ ROOM_BURST = (8, 10)      # at most 8 messages per room in any 10 seconds, whoev
 OFFLINE_SECONDS = 90
 AFK_SECONDS = 300
 OFFLINE_KEEP_SECONDS = 900
-PRESENCE_LOCK = 867530912
+SUFFIX_ALPHABET = string.ascii_lowercase + string.digits
 
 
 def room(user_id: str) -> str:
@@ -66,67 +66,57 @@ def _clean(text, limit: int, what: str) -> str:
     return text
 
 
+def _suffix(conn, sender: str) -> str:
+    """Reserve a stable suffix, retrying prefix collisions without exposing the sender id."""
+    row = conn.execute("SELECT suffix FROM public.chat_identities WHERE sender = %s", [sender]).fetchone()
+    if row:
+        return row["suffix"]
+    for _ in range(32):
+        suffix = "".join(secrets.choice(SUFFIX_ALPHABET) for _ in range(6))
+        row = conn.execute(
+            "INSERT INTO public.chat_identities (sender, suffix) VALUES (%s, %s) "
+            "ON CONFLICT DO NOTHING RETURNING suffix", [sender, suffix],
+        ).fetchone()
+        if row:
+            return row["suffix"]
+        row = conn.execute("SELECT suffix FROM public.chat_identities WHERE sender = %s", [sender]).fetchone()
+        if row:
+            return row["suffix"]
+    raise ValueError("Could not assign a chat name right now. Please try again.")
+
+
+def _suffix_length(online_count: int) -> int:
+    return 6 if online_count >= 50 else 4
+
+
+def _online_count(conn) -> int:
+    return conn.execute(
+        "SELECT count(*) AS n FROM public.chat_presence WHERE last_seen > now() - make_interval(secs => %s)",
+        [OFFLINE_SECONDS],
+    ).fetchone()["n"]
+
+
 def messages(user_id: str, sender: str | None, after: int = 0) -> dict:
     """The room's messages newer than id `after` (all kept ones when after is 0), oldest first."""
     name = room(user_id)
     with db.as_role("authenticated", user_id) as conn:
         rows = conn.execute(
-            "SELECT id, nickname, body, created_at, sender FROM public.chat_messages WHERE id > %s "
-            "ORDER BY id DESC LIMIT %s", [after, KEEP]
+            "SELECT m.id, m.nickname, m.body, m.created_at, m.sender, i.suffix "
+            "FROM public.chat_messages m LEFT JOIN public.chat_identities i "
+            "ON i.user_id = m.user_id AND i.sender = m.sender WHERE m.id > %s "
+            "ORDER BY m.id DESC LIMIT %s", [after, KEEP]
         ).fetchall()
+        length = _suffix_length(_online_count(conn))
+        for row in rows:
+            if row["suffix"] is None:
+                row["suffix"] = _suffix(conn, row["sender"])
     return {
         "room": name,
-        "messages": [{"id": r["id"], "nickname": r["nickname"], "body": r["body"],
+        "suffix_length": length,
+        "messages": [{"id": r["id"], "nickname": r["nickname"] + r["suffix"][:length], "body": r["body"],
                       "created_at": r["created_at"].isoformat(), "mine": bool(sender) and r["sender"] == sender}
                      for r in reversed(rows)],
     }
-
-
-def _nickname_key(nickname: str) -> str:
-    return unicodedata.normalize("NFKC", nickname).casefold()
-
-
-def _refresh_presence(conn, sender: str, nickname, idle_seconds: int) -> dict:
-    """Reserve a unique name and refresh presence while holding the cross-room transaction lock."""
-    conn.execute("SELECT pg_advisory_xact_lock(%s)", [PRESENCE_LOCK])
-    conn.execute(
-        "DELETE FROM public.chat_presence WHERE last_seen < now() - make_interval(secs => %s)",
-        [OFFLINE_SECONDS + OFFLINE_KEEP_SECONDS],
-    )
-    existing = conn.execute(
-        "SELECT nickname, last_seen > now() - make_interval(secs => %s) AS connected "
-        "FROM public.chat_presence WHERE sender = %s", [OFFLINE_SECONDS, sender],
-    ).fetchone()
-    try:
-        chosen = _clean(nickname, MAX_NICKNAME, "nickname") if nickname is not None and nickname != "" else ""
-        error = ""
-    except ValueError as exc:
-        chosen, error = "", str(exc)
-    key = _nickname_key(chosen)
-    available = conn.execute("SELECT * FROM public.chat_name_availability(%s, %s)", [key, sender]).fetchone()
-    count = available["connected_count"] + (0 if existing and existing["connected"] else 1)
-    minimum = min(MAX_NICKNAME, 4 + (max(count, 1) - 1) // 50)
-    if chosen and len(chosen) < minimum:
-        error = f"Your nickname needs at least {minimum} characters for {count} connected visitors."
-    elif chosen and available["taken"]:
-        error = "That nickname is already in use. Choose a different one."
-    if error or not chosen:
-        chosen = existing["nickname"] if existing and len(existing["nickname"]) >= minimum else ""
-        while not chosen:
-            candidate = "Guest" + str(secrets.randbelow(10**19)).zfill(19)
-            taken = conn.execute("SELECT taken FROM public.chat_name_availability(%s, %s)",
-                                 [_nickname_key(candidate), sender]).fetchone()["taken"]
-            if not taken:
-                chosen = candidate
-        key = _nickname_key(chosen)
-    conn.execute(
-        "INSERT INTO public.chat_presence (sender, nickname, nickname_key, last_seen, last_active) "
-        "VALUES (%s, %s, %s, now(), now() - make_interval(secs => %s)) "
-        "ON CONFLICT (user_id, sender) DO UPDATE SET nickname = EXCLUDED.nickname, "
-        "nickname_key = EXCLUDED.nickname_key, last_seen = EXCLUDED.last_seen, last_active = EXCLUDED.last_active",
-        [sender, chosen, key, idle_seconds],
-    )
-    return {"nickname": chosen, "nickname_error": error, "min_nickname_length": minimum}
 
 
 def presence(user_id: str, sender: str, nickname, idle_seconds) -> dict:
@@ -134,19 +124,41 @@ def presence(user_id: str, sender: str, nickname, idle_seconds) -> dict:
     room(user_id)
     if not isinstance(idle_seconds, int) or isinstance(idle_seconds, bool) or not 0 <= idle_seconds <= 86400:
         raise ValueError("idle_seconds must be a whole number from 0 to 86400.")
+    if nickname is None or (isinstance(nickname, str) and not nickname.strip()):
+        nickname = "Visitor"
+    else:
+        nickname = _clean(nickname, MAX_NICKNAME, "nickname")
     with db.as_role("authenticated", user_id) as conn:
-        name_info = _refresh_presence(conn, sender, nickname, idle_seconds)
+        _suffix(conn, sender)
+        conn.execute(
+            "DELETE FROM public.chat_presence WHERE last_seen < now() - make_interval(secs => %s)",
+            [OFFLINE_SECONDS + OFFLINE_KEEP_SECONDS],
+        )
+        conn.execute(
+            "INSERT INTO public.chat_presence (sender, nickname, last_seen, last_active) "
+            "VALUES (%s, %s, now(), now() - make_interval(secs => %s)) "
+            "ON CONFLICT (user_id, sender) DO UPDATE SET nickname = EXCLUDED.nickname, "
+            "last_seen = EXCLUDED.last_seen, last_active = EXCLUDED.last_active",
+            [sender, nickname, idle_seconds],
+        )
         rows = conn.execute(
-            "SELECT sender, nickname, CASE "
-            "WHEN last_seen <= now() - make_interval(secs => %s) THEN 'offline' "
-            "WHEN last_active <= now() - make_interval(secs => %s) THEN 'afk' "
-            "ELSE 'online' END AS status FROM public.chat_presence ORDER BY nickname, sender",
+            "SELECT p.sender, p.nickname, i.suffix, CASE "
+            "WHEN p.last_seen <= now() - make_interval(secs => %s) THEN 'offline' "
+            "WHEN p.last_active <= now() - make_interval(secs => %s) THEN 'afk' "
+            "ELSE 'online' END AS status FROM public.chat_presence p LEFT JOIN public.chat_identities i "
+            "ON i.user_id = p.user_id AND i.sender = p.sender ORDER BY p.nickname, p.sender",
             [OFFLINE_SECONDS, AFK_SECONDS],
         ).fetchall()
+        online_count = sum(row["status"] != "offline" for row in rows)
+        length = _suffix_length(online_count)
+        for row in rows:
+            if row["suffix"] is None:
+                row["suffix"] = _suffix(conn, row["sender"])
     return {
-        **name_info,
-        "online_count": sum(row["status"] != "offline" for row in rows),
-        "visitors": [{"nickname": row["nickname"], "status": row["status"], "mine": row["sender"] == sender}
+        "online_count": online_count,
+        "suffix_length": length,
+        "visitors": [{"nickname": row["nickname"] + row["suffix"][:length],
+                      "status": row["status"], "mine": row["sender"] == sender}
                      for row in rows],
     }
 
@@ -160,16 +172,14 @@ def post(user_id: str, sender: str, nickname, body, last_sent: float | None) -> 
         raise ValueError(f"One message every {SECONDS_BETWEEN} seconds, please: give others a chance to answer.")
     burst, seconds = ROOM_BURST
     with db.as_role("authenticated", user_id) as conn:
-        name_info = _refresh_presence(conn, sender, nickname, 0)
-        if name_info["nickname_error"]:
-            raise ValueError(name_info["nickname_error"])
-        nickname = name_info["nickname"]
         recent = conn.execute(
             "SELECT count(*) AS n FROM public.chat_messages WHERE created_at > now() - make_interval(secs => %s)",
             [seconds],
         ).fetchone()["n"]
         if recent >= burst:
             raise ValueError("The room is very busy right now. Wait a few seconds and try again.")
+        suffix = _suffix(conn, sender)
+        length = _suffix_length(_online_count(conn))
         row = conn.execute(
             "INSERT INTO public.chat_messages (nickname, body, sender) VALUES (%s, %s, %s) "
             "RETURNING id, nickname, body, created_at",
@@ -180,5 +190,5 @@ def post(user_id: str, sender: str, nickname, body, last_sent: float | None) -> 
             "DELETE FROM public.chat_messages WHERE id IN "
             "(SELECT id FROM public.chat_messages ORDER BY id DESC OFFSET %s)", [KEEP]
         )
-    return {"id": row["id"], "nickname": row["nickname"], "body": row["body"],
+    return {"id": row["id"], "nickname": row["nickname"] + suffix[:length], "body": row["body"],
             "created_at": row["created_at"].isoformat(), "mine": True}

@@ -92,9 +92,6 @@ def query_cancelled(exc):
 def database_not_upgraded(exc):
     # The board needs the columns that database/04_kanban_upgrade.sql adds (status, position, description, due_at).
     log.error("database not upgraded: %s", str(exc).splitlines()[0] if str(exc) else "")
-    if "nickname_key" in str(exc):
-        return jsonify(error="The website's database is missing an update (database/09_chat_nicknames.sql). "
-                             "Please tell the site's owner; your data is safe in the meantime."), 500
     if "avatar_preset" in str(exc):
         return jsonify(error="The website's database is missing an update (database/06_avatar_presets.sql). "
                              "Please tell the site's owner; your data is safe in the meantime."), 500
@@ -102,20 +99,12 @@ def database_not_upgraded(exc):
                          "Please tell the site's owner; your data is safe in the meantime."), 500
 
 
-@app.errorhandler(psycopg.errors.UndefinedFunction)
-def function_missing(exc):
-    if "chat_name_availability" in str(exc):
-        log.error("database not upgraded: %s", str(exc).splitlines()[0] if str(exc) else "")
-        return jsonify(error="The website's database is missing an update (database/09_chat_nicknames.sql). "
-                             "Please tell the site's owner; your data is safe in the meantime."), 500
-    return database_error(exc)
-
-
 @app.errorhandler(psycopg.errors.UndefinedTable)
 def table_missing(exc):
     # Profiles, chat messages and chat presence each have their own database upgrade.
     log.error("table missing: %s", str(exc).splitlines()[0] if str(exc) else "")
-    file = ("08_chat_presence.sql" if "chat_presence" in str(exc)
+    file = ("10_chat_name_suffixes.sql" if "chat_identities" in str(exc)
+            else "08_chat_presence.sql" if "chat_presence" in str(exc)
             else "07_chat.sql" if "chat_messages" in str(exc) else "05_profiles.sql")
     return jsonify(error=f"The website's database is missing an update (database/{file}). "
                          "Please tell the site's owner; your data is safe in the meantime."), 500

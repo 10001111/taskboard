@@ -756,7 +756,8 @@ $("slow").addEventListener("click", async () => {
 // empty room. The sidebar folds away to a slim strip; while folded, a badge counts what you missed.
 
 const chat = { open: false, generation: 0, lastId: 0, timer: null, presenceTimer: null,
-  refreshTimer: null, week: null, unread: 0, busy: false, presenceBusy: false };
+  refreshTimer: null, week: null, suffixLength: null, refreshRequested: false, refreshVersion: 0,
+  unread: 0, busy: false, presenceBusy: false };
 const CHAT_EVERY_MS = 4000;
 const PRESENCE_EVERY_MS = 15000;
 const CHAT_ACTIVITY_KEY = "taskboard.chatActivity";
@@ -800,12 +801,12 @@ async function pollPresence() {
       nickname: $("chat-nickname").value.trim(), idle_seconds: idleSeconds,
     });
     if (!chat.open || chat.generation !== generation) return;
-    $("chat-nick-help").textContent = `At least ${answer.min_nickname_length} characters; names must differ across both rooms.`;
-    $("chat-nick-error").textContent = answer.nickname_error
-      ? `${answer.nickname_error} You are currently shown as ${answer.nickname}.` : "";
-    if (!$("chat-nickname").value.trim() && !answer.nickname_error) {
-      $("chat-nickname").value = answer.nickname;
-      localStorage.setItem("taskboard.chatNickname", answer.nickname);
+    const mine = answer.visitors.find((visitor) => visitor.mine);
+    $("chat-nick-help").textContent = mine ? `Your chat name: ${mine.nickname}` : "A unique suffix is added to your nickname.";
+    if (chat.suffixLength !== null && chat.suffixLength !== answer.suffix_length) {
+      chat.refreshRequested = true;
+      chat.refreshVersion += 1;
+      pollChat();
     }
     $("chat-online-count").textContent = `${answer.online_count} online (including AFK)`;
     $("chat-online-badge").textContent = String(answer.online_count);
@@ -887,7 +888,9 @@ async function pollChat() {
   if (!chat.open || chat.busy || document.hidden) return;
   const generation = chat.generation;
   const week = chatWeek();
-  const refresh = chat.week !== null && chat.week !== week;
+  const refresh = chat.refreshRequested || (chat.week !== null && chat.week !== week);
+  const refreshVersion = chat.refreshVersion;
+  const previousSuffixLength = chat.suffixLength;
   const previousId = chat.lastId;
   chat.busy = true;
   try {
@@ -898,6 +901,9 @@ async function pollChat() {
       chat.lastId = 0;
     }
     chat.week = week;
+    chat.suffixLength = answer.suffix_length;
+    chat.refreshRequested = chat.refreshVersion !== refreshVersion
+      || (!refresh && previousSuffixLength !== null && previousSuffixLength !== answer.suffix_length);
     const room = answer.room.charAt(0).toUpperCase() + answer.room.slice(1);
     $("chat-title").textContent = `${room}'s room`;
     $("chat-body").placeholder = `Message everyone signed in as ${room}…`;
@@ -929,6 +935,9 @@ function startChat(profile) {
   $("chat-presence-error").textContent = "";
   chat.lastId = 0;
   chat.week = null;
+  chat.suffixLength = null;
+  chat.refreshRequested = false;
+  chat.refreshVersion = 0;
   chat.unread = 0;
   if (!wanted) {
     document.body.classList.remove("chat-folded");

@@ -32,12 +32,10 @@ it never asks for anything real, so you can explore freely.
 7. **Chat with the others (Alice and Bob only).** Many people can be signed in as Alice at the same moment, each
    alone with the same lists. The **Chat** sidebar on the right turns that crowd into company: everyone signed in
    to the same practice account shares one room, and the conversation fills the whole sidebar. Make up a nickname
-   in the field at the top, then type in the prompt bar at the bottom: Enter sends, Shift+Enter starts a new line,
-   and the Emoji menu inserts a symbol. Names must be unique across both rooms (ignoring case and Unicode
-   compatibility variants). The minimum is four characters for up to 50 connected sessions across both rooms,
-   plus one for each additional 50, up to 24. Offline names remain reserved for 15 minutes. A temporary Guest name
-   is provided until you choose an available name. The weekly countdown reloads the conversation on Monday at
-   00:00 UTC without deleting messages.
+   in the field at the top, then type in the prompt bar at the bottom: Enter sends, Shift+Enter starts a new line.
+   The site adds a suffix to your chosen name that is unique across both rooms: four characters, expanding to six
+   when at least 50 visitors are connected to your room. Use the emoji picker in the prompt bar. A countdown shows when the conversation
+   reloads each Monday at 00:00 UTC; the refresh does not delete messages.
    The **Rules & info** tab explains who is in the room, the roles (everyone is equal; the filter is the referee)
    and each rule with its reason. The sidebar counts connected browser sessions (including AFK), not necessarily
    different people; open the count in Chat to see visitors' Online, AFK and Offline statuses. AFK means five
@@ -129,7 +127,7 @@ example-website/
 │   ├── 06_avatar_presets.sql ← the drawn pictures
 │   ├── 07_chat.sql           ← a chat room for each practice account
 │   ├── 08_chat_presence.sql  ← room-scoped visitor presence
-│   ├── 09_chat_nicknames.sql ← unique names across the practice rooms
+│   ├── 10_chat_name_suffixes.sql ← unique chat name suffixes
 │   └── move_to_online.ps1    ← copies this computer's data to an empty online database
 ├── tests/test_api.py         ← automatic checks of the API and of the privacy rules
 └── docs/
@@ -153,7 +151,7 @@ You need **PostgreSQL 16 or later** (with `psql`, which comes with it) and **Pyt
 2. **Build the tables.** In this folder, run the SQL files in order, as the owner (it asks for the password):
 
    ```powershell
-   foreach ($f in "00_setup", "01_schema", "02_seed", "04_kanban_upgrade", "05_profiles", "06_avatar_presets", "07_chat", "08_chat_presence", "09_chat_nicknames") {
+   foreach ($f in "00_setup", "01_schema", "02_seed", "04_kanban_upgrade", "05_profiles", "06_avatar_presets", "07_chat", "08_chat_presence", "10_chat_name_suffixes") {
        psql "postgresql://taskboard_owner@localhost:5432/taskboard" -v ON_ERROR_STOP=1 -f "database\$f.sql"
    }
    ```
@@ -212,7 +210,7 @@ Setting it up, once:
 
 1. **The database.** In Vercel, open the project → **Storage** → **Create Database** → **Neon** (free). Vercel adds
    `DATABASE_URL` and `DATABASE_URL_UNPOOLED` to the project by itself; the website uses the unpooled one.
-2. **The tables.** Run the same files as on your computer (`00`, `01`, `02`, `04`, `05`, `06`, `07`, `08`, `09`), as the owner
+2. **The tables.** Run the same files as on your computer (`00`, `01`, `02`, `04`, `05`, `06`, `07`, `08`, `10`), as the owner
    (`neondb_owner`), with the address from Neon's **Connect** box. `00_setup.sql` needs no superuser, which is
    exactly what Neon doesn't give. **Or move your computer's data there instead**:
    `.\database\move_to_online.ps1 -Target "postgresql://neondb_owner@<host>/neondb"` builds the same tables in an
@@ -221,9 +219,8 @@ Setting it up, once:
 3. **The secret key.** Project → **Settings** → **Environment Variables**: `SECRET_KEY` = a long random value
    (`python -c "import secrets; print(secrets.token_hex(32))"`), and `TASKBOARD_ONLINE` = `1`. Then **Redeploy**.
 
-For an existing database, run `database/08_chat_presence.sql` and then `database/09_chat_nicknames.sql` as its
-owner before deploying this update. The nickname migration gives existing presence rows temporary Guest names once
-to resolve any old duplicates; visitors can then choose new names.
+For an existing database, run `database/08_chat_presence.sql` if needed, then `database/10_chat_name_suffixes.sql`
+as its owner before deploying this update. The latter also replaces the old `09` nickname rule if it was installed.
 
 ## Safety
 

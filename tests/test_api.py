@@ -469,9 +469,9 @@ def chat_cleanup():
     finally:
         with website.db.as_owner() as conn:
             conn.execute(
-                "DELETE FROM public.chat_presence p WHERE EXISTS "
-                "(SELECT 1 FROM public.chat_messages m WHERE m.user_id = p.user_id AND m.sender = p.sender "
-                "AND m.id > %s AND m.nickname LIKE 'Test %%')", [before]
+                "DELETE FROM public.chat_identities i WHERE EXISTS "
+                "(SELECT 1 FROM public.chat_messages m WHERE m.user_id = i.user_id AND m.sender = i.sender "
+                "AND m.id > %s AND m.nickname LIKE 'Test %%')", [before],
             )
             conn.execute("DELETE FROM public.chat_messages WHERE id > %s AND nickname LIKE 'Test %%'", [before])
 
@@ -489,7 +489,8 @@ def test_chat_is_shared_by_everyone_in_the_same_practice_account():
         sent = say_in_chat(first, "Hello from the first tab")
         assert sent.status_code == 201, sent.get_json()
         message = sent.get_json()
-        assert message["mine"] is True and message["nickname"] == "Test Sam"
+        assert message["mine"] is True and message["nickname"].startswith("Test Sam")
+        assert len(message["nickname"]) == len("Test Sam") + 4
 
         seen = second.get("/api/chat").get_json()
         assert seen["room"] == "alice"
@@ -537,35 +538,38 @@ def test_chat_presence_tracks_visitors_and_keeps_rooms_separate():
         response = second.post("/api/chat/presence", json={"nickname": "Test Second", "idle_seconds": 300})
         assert response.status_code == 200, response.get_json()
         answer = response.get_json()
-        visitors = {v["nickname"]: v for v in answer["visitors"] if v["nickname"].startswith("Test ")}
-        assert visitors["Test First"] == {"nickname": "Test First", "status": "online", "mine": False}
-        assert visitors["Test Second"] == {"nickname": "Test Second", "status": "afk", "mine": True}
+        visitors = answer["visitors"]
+        first_visitor = next(v for v in visitors if v["nickname"].startswith("Test First"))
+        second_visitor = next(v for v in visitors if v["nickname"].startswith("Test Second"))
+        assert first_visitor["status"] == "online" and first_visitor["mine"] is False
+        assert second_visitor["status"] == "afk" and second_visitor["mine"] is True
         assert answer["online_count"] == sum(v["status"] != "offline" for v in answer["visitors"])
         assert answer["online_count"] >= 2
         other = bob.post("/api/chat/presence", json={"nickname": "Test Bob", "idle_seconds": 0}).get_json()
-        assert all(v["nickname"] not in ("Test First", "Test Second") for v in other["visitors"])
+        assert all(not v["nickname"].startswith(("Test First", "Test Second")) for v in other["visitors"])
 
         with website.db.as_owner() as conn:
             conn.execute("UPDATE public.chat_presence SET last_seen = now() - interval '91 seconds' "
                          "WHERE sender = %s", [senders[0]])
         answer = second.post("/api/chat/presence", json={"nickname": "Test Second", "idle_seconds": 0}).get_json()
-        assert next(v for v in answer["visitors"] if v["nickname"] == "Test First")["status"] == "offline"
-        assert next(v for v in answer["visitors"] if v["nickname"] == "Test Second")["status"] == "online"
+        assert next(v for v in answer["visitors"] if v["nickname"].startswith("Test First"))["status"] == "offline"
+        assert next(v for v in answer["visitors"] if v["nickname"].startswith("Test Second"))["status"] == "online"
 
         with website.db.as_owner() as conn:
             conn.execute("UPDATE public.chat_presence SET last_seen = now() - interval '989 seconds' "
                          "WHERE sender = %s", [senders[0]])
         answer = second.post("/api/chat/presence", json={"nickname": "Test Second", "idle_seconds": 0}).get_json()
-        assert next(v for v in answer["visitors"] if v["nickname"] == "Test First")["status"] == "offline"
+        assert next(v for v in answer["visitors"] if v["nickname"].startswith("Test First"))["status"] == "offline"
         with website.db.as_owner() as conn:
             conn.execute("UPDATE public.chat_presence SET last_seen = now() - interval '991 seconds' "
                          "WHERE sender = %s", [senders[0]])
         answer = second.post("/api/chat/presence", json={"nickname": "Test Second", "idle_seconds": 0}).get_json()
-        assert all(v["nickname"] != "Test First" for v in answer["visitors"])
+        assert all(not v["nickname"].startswith("Test First") for v in answer["visitors"])
     finally:
         if senders:
             with website.db.as_owner() as conn:
                 conn.execute("DELETE FROM public.chat_presence WHERE sender = ANY(%s)", [senders])
+                conn.execute("DELETE FROM public.chat_identities WHERE sender = ANY(%s)", [senders])
 
 
 def test_chat_presence_rejects_invalid_input_and_other_accounts(client):
@@ -575,102 +579,97 @@ def test_chat_presence_rejects_invalid_input_and_other_accounts(client):
     sign_in_as(client, "alice")
     for idle in (-1, 86401, True, "0", None):
         assert client.post("/api/chat/presence", json={"nickname": "", "idle_seconds": idle}).status_code == 400
-    result = client.post("/api/chat/presence", json={"nickname": "b!tch", "idle_seconds": 0})
-    assert result.status_code == 200 and result.get_json()["nickname_error"]
-    with client.session_transaction() as session:
-        sender = session["chat_sender"]
-    with website.db.as_owner() as conn:
-        conn.execute("DELETE FROM public.chat_presence WHERE sender = %s", [sender])
+    assert client.post("/api/chat/presence", json={"nickname": "b!tch", "idle_seconds": 0}).status_code == 400
 
 
-def test_chat_names_are_unique_across_rooms_and_expire():
-    first, second = (website.app.test_client() for _ in range(2))
+def test_chat_suffix_collision_and_simultaneous_visitors(monkeypatch):
+    first, second, bob = (website.app.test_client() for _ in range(3))
     senders = []
     try:
-        for client, name in ((first, "alice"), (second, "bob")):
-            sign_in_as(client, name)
+        for client, room in ((first, "alice"), (second, "alice"), (bob, "bob")):
+            sign_in_as(client, room)
             with client.session_transaction() as session:
                 senders.append(session["chat_sender"])
-        first_result = first.post("/api/chat/presence", json={"nickname": "Kimmy", "idle_seconds": 0}).get_json()
-        assert first_result["nickname"] == "Kimmy" and first_result["min_nickname_length"] == 4
-        duplicate = second.post("/api/chat/presence", json={"nickname": "ＫIMMY", "idle_seconds": 0}).get_json()
-        assert "already in use" in duplicate["nickname_error"]
-        assert duplicate["nickname"] != "Kimmy"
-        assert say_in_chat(second, "Hello", nickname="kimmy").status_code == 400
-        assert first.post("/api/chat/presence", json={"nickname": "Kim", "idle_seconds": 0}).get_json()["nickname_error"]
-
-        with website.db.as_owner() as conn:
-            conn.execute("UPDATE public.chat_presence SET last_seen = now() - interval '991 seconds' "
-                         "WHERE sender = %s", [senders[0]])
-        claimed = second.post("/api/chat/presence", json={"nickname": "kimmy", "idle_seconds": 0}).get_json()
-        assert claimed["nickname"] == "kimmy" and not claimed["nickname_error"]
+        letters = iter("aaaaaa" + "aaaabb" + "bbbbcc" + "aaaa99" + "ccccdd")
+        monkeypatch.setattr(website.chat.secrets, "choice", lambda _alphabet: next(letters))
+        one = first.post("/api/chat/presence", json={"nickname": "Kim", "idle_seconds": 0}).get_json()
+        two = second.post("/api/chat/presence", json={"nickname": "Kim", "idle_seconds": 0}).get_json()
+        assert next(v for v in one["visitors"] if v["mine"])["nickname"] == "Kimaaaa"
+        assert next(v for v in two["visitors"] if v["mine"])["nickname"] == "Kimbbbb"
+        assert len({v["nickname"] for v in two["visitors"] if v["nickname"].startswith("Kim")}) == 2
+        other = bob.post("/api/chat/presence", json={"nickname": "Kim", "idle_seconds": 0}).get_json()
+        assert next(v for v in other["visitors"] if v["mine"])["nickname"] == "Kimcccc"
     finally:
         if senders:
             with website.db.as_owner() as conn:
                 conn.execute("DELETE FROM public.chat_presence WHERE sender = ANY(%s)", [senders])
+                conn.execute("DELETE FROM public.chat_identities WHERE sender = ANY(%s)", [senders])
 
 
-def test_chat_simultaneous_name_claims_do_not_duplicate():
+def test_chat_suffixes_are_unique_when_visitors_join_together():
     clients = [website.app.test_client(), website.app.test_client()]
     senders = []
     try:
-        for client, name in zip(clients, ("alice", "bob")):
-            sign_in_as(client, name)
+        for client in clients:
+            sign_in_as(client, "alice")
             with client.session_transaction() as session:
                 senders.append(session["chat_sender"])
         barrier = threading.Barrier(2)
 
-        def claim(client):
+        def join(client):
             barrier.wait(timeout=10)
-            return client.post("/api/chat/presence", json={"nickname": "Concurrent Name", "idle_seconds": 0}).get_json()
+            return client.post("/api/chat/presence", json={"nickname": "Kim", "idle_seconds": 0}).get_json()
 
         with ThreadPoolExecutor(max_workers=2) as executor:
-            results = list(executor.map(claim, clients))
-        assert sum(not result["nickname_error"] for result in results) == 1
-        assert len({result["nickname"].casefold() for result in results}) == 2
+            answers = list(executor.map(join, clients))
+        names = [next(v["nickname"] for v in answer["visitors"] if v["mine"]) for answer in answers]
+        assert len(set(names)) == 2
     finally:
         if senders:
             with website.db.as_owner() as conn:
                 conn.execute("DELETE FROM public.chat_presence WHERE sender = ANY(%s)", [senders])
+                conn.execute("DELETE FROM public.chat_identities WHERE sender = ANY(%s)", [senders])
 
 
-def test_chat_name_minimum_grows_after_fifty_connected_sessions():
+def test_chat_suffix_length_changes_at_fifty_and_applies_to_messages():
     first, second = (website.app.test_client() for _ in range(2))
     senders = []
     try:
-        for client, name in ((first, "alice"), (second, "bob")):
-            sign_in_as(client, name)
-            with client.session_transaction() as session:
-                senders.append(session["chat_sender"])
-                if client is first:
+        with chat_cleanup():
+            for client in (first, second):
+                sign_in_as(client, "alice")
+                with client.session_transaction() as session:
+                    senders.append(session["chat_sender"])
                     alice_id = session["user_id"]
-        first.post("/api/chat/presence", json={"nickname": "Test", "idle_seconds": 0})
-        synthetic = [uuid.uuid4().hex[:16] for _ in range(49)]
-        senders.extend(synthetic)
-        with website.db.as_owner() as conn:
-            for sender in synthetic:
-                name = "Load" + sender
-                conn.execute("INSERT INTO public.chat_presence (user_id, sender, nickname, nickname_key) "
-                             "VALUES (%s, %s, %s, %s)", [alice_id, sender, name, name.lower()])
-        at_fifty = first.post("/api/chat/presence", json={"nickname": "Test", "idle_seconds": 0}).get_json()
-        assert at_fifty["min_nickname_length"] == 4 and not at_fifty["nickname_error"]
-        at_fifty_one = second.post("/api/chat/presence", json={"nickname": "Other", "idle_seconds": 0}).get_json()
-        assert at_fifty_one["min_nickname_length"] == 5
-        must_rename = first.post("/api/chat/presence", json={"nickname": "Test", "idle_seconds": 0}).get_json()
-        assert must_rename["min_nickname_length"] == 5 and must_rename["nickname_error"]
-        assert len(must_rename["nickname"]) >= 5
-        assert say_in_chat(first, "Hello", nickname="Test").status_code == 400
+                client.post("/api/chat/presence", json={"nickname": "Kim", "idle_seconds": 0})
+            message = say_in_chat(first, "Hello \U0001f600", nickname="Test Kim").get_json()
+            assert message["body"] == "Hello \U0001f600"
+            synthetic = [uuid.uuid4().hex[:16] for _ in range(48)]
+            senders.extend(synthetic)
+            with website.db.as_owner() as conn:
+                for sender in synthetic[:47]:
+                    conn.execute("INSERT INTO public.chat_presence (user_id, sender, nickname) VALUES (%s, %s, %s)",
+                                 [alice_id, sender, "Visitor"])
+            at_49 = second.post("/api/chat/presence", json={"nickname": "Kim", "idle_seconds": 0}).get_json()
+            assert at_49["online_count"] == 49 and at_49["suffix_length"] == 4
+            with website.db.as_owner() as conn:
+                conn.execute("INSERT INTO public.chat_presence (user_id, sender, nickname) VALUES (%s, %s, %s)",
+                             [alice_id, synthetic[-1], "Visitor"])
+            at_50 = second.post("/api/chat/presence", json={"nickname": "Kim", "idle_seconds": 0}).get_json()
+            assert at_50["online_count"] == 50 and at_50["suffix_length"] == 6
+            assert all(len(v["nickname"].removeprefix("Visitor")) == 6
+                       for v in at_50["visitors"] if v["nickname"].startswith("Visitor"))
+            history = second.get("/api/chat").get_json()
+            saved = next(m for m in history["messages"] if m["id"] == message["id"])
+            assert saved["nickname"].startswith(message["nickname"]) and len(saved["nickname"]) == len("Test Kim") + 6
+            with website.db.as_owner() as conn:
+                conn.execute("DELETE FROM public.chat_presence WHERE sender = %s", [synthetic[-1]])
+            assert second.post("/api/chat/presence", json={"nickname": "Kim", "idle_seconds": 0}).get_json()["suffix_length"] == 4
     finally:
         if senders:
             with website.db.as_owner() as conn:
                 conn.execute("DELETE FROM public.chat_presence WHERE sender = ANY(%s)", [senders])
-
-
-def test_chat_accepts_emoji(client):
-    with chat_cleanup():
-        sign_in_as(client, "alice")
-        response = say_in_chat(client, "Hello \U0001f600")
-        assert response.status_code == 201 and response.get_json()["body"] == "Hello \U0001f600"
+                conn.execute("DELETE FROM public.chat_identities WHERE sender = ANY(%s)", [senders])
 
 
 # --- forgot your password (backend/password_reset.py) -------------------------------------------------------

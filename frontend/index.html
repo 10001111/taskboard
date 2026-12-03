@@ -267,15 +267,14 @@
         <label class="chat-nick">
           <span>Your nickname</span>
           <input id="chat-nickname" class="input" maxlength="24" autocomplete="nickname"
-            placeholder="Make one up, e.g. Kimmy" aria-describedby="chat-nick-help chat-nick-error">
+            placeholder="Make one up, e.g. Sam" aria-describedby="chat-nick-help">
         </label>
-        <p id="chat-nick-help" class="chat-nick-help">At least 4 characters; names must differ across both rooms.</p>
-        <p id="chat-nick-error" class="message error chat-nick-help" role="status"></p>
+        <p id="chat-nick-help" class="chat-nick-help">A unique suffix is added to your nickname.</p>
       </header>
 
       <!-- Tab 1: the conversation fills the sidebar; the prompt bar stays at the bottom, below the messages. -->
       <div id="chat-room" class="chat-room" role="tabpanel" aria-labelledby="chat-tab-room">
-        <p id="chat-refresh" class="chat-refresh">Weekly chat refresh: calculating…</p>
+        <p id="chat-refresh" class="chat-refresh">Weekly chat refresh: calculating...</p>
         <details class="chat-presence">
           <summary id="chat-online-count">Online visitors: unknown</summary>
           <p>Includes AFK visitors. Counts browser sessions, not necessarily different people.</p>
@@ -322,8 +321,8 @@
         <ul>
           <li><strong>Everyone is equal.</strong> There are no hosts or moderators: every visitor can read and write,
             and nobody can delete anyone else's message.</li>
-          <li><strong>Your nickname is your name tag.</strong> Choose a unique name across both rooms. It needs at
-            least four characters for up to 50 connected visitors, then one more per additional 50.</li>
+          <li><strong>Your nickname is your name tag.</strong> Choose a name at the top. The site adds a suffix
+            unique across both rooms: four characters, or six when at least 50 visitors are connected to this room.</li>
           <li><strong>The filter is the referee.</strong> It checks every message before anyone sees it.</li>
         </ul>
         <h3>Rules</h3>
