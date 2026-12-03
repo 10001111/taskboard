@@ -907,9 +907,10 @@ async function pollChat() {
     const room = answer.room.charAt(0).toUpperCase() + answer.room.slice(1);
     $("chat-title").textContent = `${room}'s room`;
     $("chat-body").placeholder = `Message everyone signed in as ${room}…`;
+    $("chat-poll-error").textContent = "";
     addChatMessages(answer.messages, refresh ? previousId : 0);
   } catch (error) {
-    if (chat.open && chat.generation === generation) $("chat-message").textContent = error.message;
+    if (chat.open && chat.generation === generation) $("chat-poll-error").textContent = error.message;
   } finally {
     if (chat.generation === generation) chat.busy = false;
   }
@@ -933,6 +934,8 @@ function startChat(profile) {
   $("chat-online-badge").textContent = "?";
   $("chat-online-badge").setAttribute("aria-label", "Online visitors: unknown");
   $("chat-presence-error").textContent = "";
+  $("chat-poll-error").textContent = "";
+  $("chat-message").textContent = "";
   chat.lastId = 0;
   chat.week = null;
   chat.suffixLength = null;
