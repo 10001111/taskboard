@@ -198,6 +198,7 @@ def signup():
     user = auth.sign_up(data.get("email", ""), data.get("password", ""), settings.max_accounts)
     session.clear()
     session["user_id"], session["email"] = user["id"], user["email"]
+    session["chat_sender"] = chat.new_sender()
     return _remember_this_computer(jsonify(user), user["id"]), 201
 
 
@@ -389,7 +390,7 @@ def delete_avatar():
     return jsonify(profiles.clear_avatar(session["user_id"], session["email"]))
 
 
-# --- API: the practice accounts' chat (backend/chat.py) -------------------------------------------------
+# --- API: chat rooms (backend/chat.py) -----------------------------------------------------------------
 
 def _chat_sender() -> str:
     """This visitor's random sender id, kept in their signed cookie."""

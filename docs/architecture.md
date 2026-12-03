@@ -65,7 +65,7 @@ flowchart TB
 | `board.py` | Service | What the website can do: read announcements, list a user's lists and tasks, add, move between columns, edit and delete them |
 | `profiles.py` | Service | Your picture and name (`public.profiles`, as `authenticated`, so RLS applies) and your email and password (`auth.users`, as the owner, only after checking your current password); the practice accounts' current emails for the sign-in page, and whether their practice passwords still work |
 | `db.py` | Data | The only place that opens a database connection |
-| `chat.py` | Service | The practice accounts' chat: one room per account (`public.chat_messages`, as `authenticated`, so RLS keeps Alice's room and Bob's apart), the limits, and trimming to the latest 100 |
+| `chat.py` | Service | Chat: separate practice rooms and one shared members' room (`public.chat_messages`, as `authenticated`, with RLS separating rooms), the limits, and trimming to the latest 100 |
 | `moderation.py` | Service | The chat's filter: refuses links and email addresses, and common swear words and slurs (also as `sh1t` or `f u c k`), whole words only |
 | `cache.py` | Optional | Redis: a visit counter and a 60-second cache of the announcements |
 | `config.py` | Settings | Reads `.env`, and refuses to start with a missing or placeholder value |
@@ -142,7 +142,8 @@ erDiagram
     }
     CHAT_MESSAGES {
         bigint id PK
-        uuid user_id FK "the room: the practice account; DEFAULT auth.uid()"
+        uuid user_id FK "the author account; DEFAULT auth.uid()"
+        text room_key "alice, bob or members; derived from the account"
         text nickname "who wrote it, as they named themselves"
         text body "at most 300 characters"
         text sender "a random id per browser, never shown"

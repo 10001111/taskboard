@@ -6,6 +6,7 @@ Row Level Security in the database (database/01_schema.sql) keeps each user to t
 asks for a task that isn't theirs, the database simply finds no row, and the API answers 404.
 """
 import json
+import re
 from datetime import datetime
 
 import cache
@@ -16,17 +17,39 @@ class NotFound(Exception):
     pass
 
 
+_PRACTICE_ANNOUNCEMENTS = {
+    ("Welcome to Taskboard", "A simple board for your tasks. Look around as Alice or Bob "
+     "(the sign-in card shows their passwords), then make your own account."),
+    ("Try Row Level Security", "Sign in as Alice, then as Bob: each sees only their own lists. "
+     "The database enforces it, not the website."),
+}
+
+
 def announcements() -> list[dict]:
-    cached = cache.get_json("taskboard:announcements")
-    if cached is not None:
-        return cached
-    with db.as_role("anon") as conn:
-        rows = conn.execute(
-            "SELECT id, title, body, published_at::text FROM public.announcements "
-            "ORDER BY published_at DESC LIMIT 20"
+    rows = cache.get_json("taskboard:announcements")
+    if rows is None:
+        with db.as_role("anon") as conn:
+            rows = conn.execute(
+                "SELECT id, title, body, published_at::text FROM public.announcements "
+                "ORDER BY published_at DESC LIMIT 20"
+            ).fetchall()
+        cache.set_json("taskboard:announcements", rows, seconds=60)
+    if not any((row["title"], row["body"]) in _PRACTICE_ANNOUNCEMENTS for row in rows):
+        return rows
+    with db.as_owner() as conn:
+        practice = conn.execute(
+            "SELECT u.raw_user_meta_data->>'practice' AS practice, u.email, p.display_name "
+            "FROM auth.users u LEFT JOIN public.profiles p ON p.user_id = u.id "
+            "WHERE u.raw_user_meta_data->>'practice' IN ('alice', 'bob')"
         ).fetchall()
-    cache.set_json("taskboard:announcements", rows, seconds=60)
-    return rows
+    names = {"Alice": "Alice", "Bob": "Bob"}
+    for user in practice:
+        names[user["practice"].capitalize()] = (user["display_name"] or "").strip() or user["email"].split("@", 1)[0]
+    return [
+        {**row, "body": re.sub(r"\b(Alice|Bob)\b", lambda match: names[match.group()], row["body"])}
+        if (row["title"], row["body"]) in _PRACTICE_ANNOUNCEMENTS else row
+        for row in rows
+    ]
 
 
 STATUSES = ("todo", "doing", "done")

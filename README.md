@@ -29,11 +29,10 @@ it never asks for anything real, so you can explore freely.
 6. **Make it yours.** Click your name in the top bar to change your **picture**, your **name**, your sign-in
    **email** or your **password**. Changing the email or the password asks for your current password first, so
    nobody who finds your device unlocked can lock you out.
-7. **Chat with the others (Alice and Bob only).** Many people can be signed in as Alice at the same moment, each
-   alone with the same lists. The **Chat** sidebar on the right turns that crowd into company: everyone signed in
-   to the same practice account shares one room, and the conversation fills the whole sidebar. Make up a nickname
+7. **Chat with the others.** The **Chat** sidebar opens for every signed-in account. People using Alice or Bob
+   share that practice account's room; signed-up accounts share a separate members' room. Make up a nickname
    in the field at the top, then type in the prompt bar at the bottom: Enter sends, Shift+Enter starts a new line.
-   The site adds a suffix to your chosen name that is unique across both rooms: four characters, expanding to six
+   The site adds a suffix to your chosen name that is unique across all rooms: four characters, expanding to six
    when at least 50 visitors are connected to your room. Use the emoji picker in the prompt bar. A countdown shows when the conversation
    reloads each Monday at 00:00 UTC; the refresh does not delete messages.
    The **Rules & info** tab explains who is in the room, the roles (everyone is equal; the filter is the referee)
@@ -41,8 +40,8 @@ it never asks for anything real, so you can explore freely.
    different people; open the count in Chat to see visitors' Online, AFK and Offline statuses. AFK means five
    minutes without activity. A visitor becomes Offline after 90 seconds without a heartbeat and remains listed for
    15 minutes; sleeping or disconnected browsers may therefore appear offline. Fold the sidebar away with the arrow on its left edge when you want the whole
-   screen for your board; a badge counts what you missed. Your own account has no chat, because a room of one is a
-   diary.
+   screen for your board; a badge counts what you missed. Chat is shared, but your lists and profile stay private,
+   except that the shared practice accounts' names appear in public announcements.
 8. **Forgot your password?** Press the link under **Sign in** and type your email. A real website would email you a
    code; this one prints a 6-digit code in your browser's **console** (press F12 and open the Console tab), and a
    small notice under the top bar says so. The code only appears in a browser where you have signed in to that
@@ -53,7 +52,9 @@ it never asks for anything real, so you can explore freely.
    can't contain links or rude words).
 9. **Dark mode** is one click away in the top bar. **Delete** always takes two clicks, so nothing goes by accident.
 
-The **Announcements** card is news for everyone, signed in or not. Public things stay public; your lists never are.
+The **Announcements** card is news for everyone, signed in or not. The sample announcements use the current
+practice-account profile names; custom announcements are left as written. Public things stay public; your lists
+never are.
 
 ## How it keeps your lists private
 
@@ -71,10 +72,10 @@ a real password. For the same reason, their picture can only be one of the websi
 a shared account an offensive photo or a real person's face. A photo you upload to your own account is seen only by
 you.
 
-The practice accounts' chat is public too, so it protects itself: messages are short (300 characters), each visitor
+Chat is public to everyone in its room, so it protects itself: messages are short (300 characters), each visitor
 may send one every 3 seconds, links and email addresses are refused (a public chat is where scams spread), common
-swear words and slurs are refused, and only the latest 100 messages are kept. Alice's room and Bob's room are
-separate, by the same database rule that keeps everyone's lists private.
+swear words and slurs are refused, and only the latest 100 messages are kept. Alice's room, Bob's room and the
+members' room are separate. Never share passwords or personal details in chat.
 
 ## How it is built
 
@@ -112,7 +113,7 @@ example-website/
 │   ├── board.py              ← service layer: lists, tasks, announcements
 │   ├── profiles.py           ← service layer: your picture, name, email and password; the practice-user hint
 │   ├── db.py                 ← data layer: the only file that connects to PostgreSQL
-│   ├── chat.py               ← service layer: the practice accounts' chat rooms
+│   ├── chat.py               ← service layer: chat rooms
 │   ├── password_reset.py     ← forgot your password: a code only for a computer you've signed in on
 │   ├── moderation.py         ← the chat's filter: no links, no swear words or slurs
 │   ├── cache.py              ← optional Redis (a visit counter and a 60-second cache)
@@ -123,11 +124,12 @@ example-website/
 │   ├── 02_seed.sql           ← sample data: Alice, Bob, their lists and tasks
 │   ├── 03_practice_queries.sql ← see RLS at work for yourself
 │   ├── 04_kanban_upgrade.sql ← the board's columns (status, position, description, due date) and a trigger
-│   ├── 05_profiles.sql       ← names and pictures, private to each account
+│   ├── 05_profiles.sql       ← account profiles
 │   ├── 06_avatar_presets.sql ← the drawn pictures
 │   ├── 07_chat.sql           ← a chat room for each practice account
 │   ├── 08_chat_presence.sql  ← room-scoped visitor presence
 │   ├── 10_chat_name_suffixes.sql ← unique chat name suffixes
+│   ├── 11_member_chat.sql   ← shared members' room and room isolation
 │   └── move_to_online.ps1    ← copies this computer's data to an empty online database
 ├── tests/test_api.py         ← automatic checks of the API and of the privacy rules
 └── docs/
@@ -151,7 +153,7 @@ You need **PostgreSQL 16 or later** (with `psql`, which comes with it) and **Pyt
 2. **Build the tables.** In this folder, run the SQL files in order, as the owner (it asks for the password):
 
    ```powershell
-   foreach ($f in "00_setup", "01_schema", "02_seed", "04_kanban_upgrade", "05_profiles", "06_avatar_presets", "07_chat", "08_chat_presence", "10_chat_name_suffixes") {
+   foreach ($f in "00_setup", "01_schema", "02_seed", "04_kanban_upgrade", "05_profiles", "06_avatar_presets", "07_chat", "08_chat_presence", "10_chat_name_suffixes", "11_member_chat") {
        psql "postgresql://taskboard_owner@localhost:5432/taskboard" -v ON_ERROR_STOP=1 -f "database\$f.sql"
    }
    ```
@@ -210,7 +212,7 @@ Setting it up, once:
 
 1. **The database.** In Vercel, open the project → **Storage** → **Create Database** → **Neon** (free). Vercel adds
    `DATABASE_URL` and `DATABASE_URL_UNPOOLED` to the project by itself; the website uses the unpooled one.
-2. **The tables.** Run the same files as on your computer (`00`, `01`, `02`, `04`, `05`, `06`, `07`, `08`, `10`), as the owner
+2. **The tables.** Run the same files as on your computer (`00`, `01`, `02`, `04`, `05`, `06`, `07`, `08`, `10`, `11`), as the owner
    (`neondb_owner`), with the address from Neon's **Connect** box. `00_setup.sql` needs no superuser, which is
    exactly what Neon doesn't give. **Or move your computer's data there instead**:
    `.\database\move_to_online.ps1 -Target "postgresql://neondb_owner@<host>/neondb"` builds the same tables in an
@@ -219,7 +221,7 @@ Setting it up, once:
 3. **The secret key.** Project → **Settings** → **Environment Variables**: `SECRET_KEY` = a long random value
    (`python -c "import secrets; print(secrets.token_hex(32))"`), and `TASKBOARD_ONLINE` = `1`. Then **Redeploy**.
 
-Existing databases receive the chat updates automatically when a practice account first opens chat. The backend
+Existing databases receive the chat updates automatically when a signed-in account first opens chat. The backend
 applies the registered SQL files transactionally and records them in `public.taskboard_migrations`; the database
 owner must have permission to change the chat tables. For a new database, still run the setup files above first.
 New chat migrations must be added to `CHAT_MIGRATIONS` in `backend/migrations.py` and be safe to run on existing

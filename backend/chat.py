@@ -1,10 +1,9 @@
 # Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy.
-"""The practice accounts' chat rooms (database/07_chat.sql).
+"""Chat rooms for practice and registered accounts (database/11_member_chat.sql).
 
 Alice and Bob are shared: many visitors can be signed in as Alice at the same moment. Each practice account has one
 room, and everyone signed in to that account shares it, so strangers using the same account can talk to each other.
-The room IS the account: a message belongs to the account's user_id, and Row Level Security lets an account see
-only its own room's messages. Accounts people make for themselves have no chat, because a room of one is a diary.
+Registered accounts share a members' room. Row Level Security keeps it separate from the two practice rooms.
 
 Everyone in a room is the same account, so who wrote a message can't come from the account. Two things stand in:
 * a nickname the visitor picks (checked like a message), shown next to each message, and
@@ -35,11 +34,8 @@ SUFFIX_ALPHABET = string.ascii_lowercase + string.digits
 
 
 def room(user_id: str) -> str:
-    """The room's name ("alice" or "bob"), or NotAllowed for any other account."""
-    name = profiles._practice(user_id)
-    if not name:
-        raise profiles.NotAllowed("The chat is for the shared practice accounts (Alice and Bob), where several people "
-                                  "use one account at once. Your own account is yours alone, so it has no chat.")
+    """The practice account's room, or the shared room for registered accounts."""
+    name = profiles._practice(user_id) or "members"
     migrations.ensure_chat_schema()
     return name
 
@@ -188,9 +184,6 @@ def post(user_id: str, sender: str, nickname, body, last_sent: float | None) -> 
             [nickname, body, sender],
         ).fetchone()
         # Keep only the latest messages: a chat is a conversation, not an archive.
-        conn.execute(
-            "DELETE FROM public.chat_messages WHERE id IN "
-            "(SELECT id FROM public.chat_messages ORDER BY id DESC OFFSET %s)", [KEEP]
-        )
+        conn.execute("SELECT public.chat_trim_messages()")
     return {"id": row["id"], "nickname": row["nickname"] + suffix[:length], "body": row["body"],
             "created_at": row["created_at"].isoformat(), "mine": True}

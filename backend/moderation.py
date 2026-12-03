@@ -1,5 +1,5 @@
 # Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy.
-"""A small, honest text filter for the practice accounts' public chat.
+"""A small, honest text filter for the public chat rooms.
 
 No filter catches everything, and this one doesn't pretend to. It stops the common cases cheaply, so a visitor who
 opens the chat isn't greeted by swearing, slurs or a scam link:

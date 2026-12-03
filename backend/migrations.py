@@ -5,7 +5,7 @@ import threading
 import config
 import db
 
-CHAT_MIGRATIONS = ("07_chat.sql", "08_chat_presence.sql", "10_chat_name_suffixes.sql")
+CHAT_MIGRATIONS = ("07_chat.sql", "08_chat_presence.sql", "10_chat_name_suffixes.sql", "11_member_chat.sql")
 _lock = threading.Lock()
 _chat_ready = False
 

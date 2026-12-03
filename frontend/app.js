@@ -171,8 +171,9 @@ $("theme").addEventListener("click", () => {
 
 async function loadNews() {
   const list = $("news");
+  const items = await api("GET", "/api/announcements");
   list.replaceChildren();
-  for (const item of await api("GET", "/api/announcements")) {
+  for (const item of items) {
     list.append(el("li", {}, el("strong", { text: item.title }), " – ", item.body));
   }
 }
@@ -340,6 +341,7 @@ $("name-form").addEventListener("submit", async (event) => {
   try {
     showWho(await api("PATCH", "/api/profile", { display_name: $("display-name").value }));
     sayProfile("Name saved.");
+    loadNews().catch(error => sayProfile(`Name saved, but announcements could not refresh: ${error.message}`, true));
   } catch (error) {
     sayProfile(error.message, true);
   }
@@ -353,6 +355,7 @@ $("email-form").addEventListener("submit", async (event) => {
     showWho(profile);
     state.user = { ...state.user, email: profile.email };
     sayProfile(`Email changed to ${profile.email}. Sign in with it from now on.`);
+    loadNews().catch(error => sayProfile(`Email changed, but announcements could not refresh: ${error.message}`, true));
   } catch (error) {
     sayProfile(error.message, true);
   }
@@ -750,8 +753,8 @@ $("slow").addEventListener("click", async () => {
   }
 });
 
-// --- the practice accounts' chat (a sidebar on the right) -----------------------------------------------
-// Everyone signed in as Alice (or Bob) shares that account's room. The page asks for new messages every few
+// --- chat (a sidebar on the right) --------------------------------------------------------------------
+// Alice and Bob have separate rooms; registered accounts share a members' room. The page asks for new messages every few
 // seconds (only those after the last one it has), and stops asking while the tab is hidden: no point talking to an
 // empty room. The sidebar folds away to a slim strip; while folded, a badge counts what you missed.
 
@@ -904,9 +907,14 @@ async function pollChat() {
     chat.suffixLength = answer.suffix_length;
     chat.refreshRequested = chat.refreshVersion !== refreshVersion
       || (!refresh && previousSuffixLength !== null && previousSuffixLength !== answer.suffix_length);
+    const members = answer.room === "members";
     const room = answer.room.charAt(0).toUpperCase() + answer.room.slice(1);
-    $("chat-title").textContent = `${room}'s room`;
-    $("chat-body").placeholder = `Message everyone signed in as ${room}…`;
+    $("chat-title").textContent = members ? "Members' room" : `${room}'s room`;
+    $("chat-body").placeholder = members ? "Message everyone in the members' room…"
+      : `Message everyone signed in as ${room}…`;
+    $("chat-room-info").textContent = members
+      ? "All signed-up accounts share this room. Alice's and Bob's practice rooms are separate. Your board and profile remain private."
+      : `Everyone signed in as ${room} shares this room. The other practice room and the members' room are separate.`;
     $("chat-poll-error").textContent = "";
     addChatMessages(answer.messages, refresh ? previousId : 0);
   } catch (error) {
@@ -917,7 +925,7 @@ async function pollChat() {
 }
 
 function startChat(profile) {
-  const wanted = Boolean(profile && profile.practice);
+  const wanted = Boolean(profile && state.user);
   if (wanted === chat.open) return;
   chat.open = wanted;
   chat.generation += 1;

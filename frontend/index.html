@@ -166,7 +166,8 @@
           <div class="row"><button type="submit" class="btn-primary">Change password</button></div>
         </form>
       </div>
-      <p class="db-note">Your name and picture are seen only by you. To change your email or password, the website
+      <p class="db-note">Your name and picture are private, except that the shared practice accounts' names appear
+        in public announcements. To change your email or password, the website
         first asks for your current password, so nobody who finds your device unlocked can lock you out. Passwords
         are never stored as you type them: the database keeps only a scrambled copy (a bcrypt hash) that can check
         a password but can't be turned back into it. What isn't kept can't be stolen.</p>
@@ -244,8 +245,7 @@
     </div>
   </main>
 
-  <!-- The practice accounts' chat: a sidebar on the right. Its handle on the left edge folds it away to a slim strip
-       and back, so the board can have the whole width when you want to focus. Hidden for every other account. -->
+  <!-- The chat sidebar folds away to give the board the whole width. -->
   <aside id="chat" class="chat-sidebar" aria-labelledby="chat-title" hidden>
     <button type="button" id="chat-toggle" class="chat-toggle" aria-expanded="true" aria-controls="chat-panel"
       aria-label="Fold the chat away">
@@ -315,15 +315,13 @@
       <!-- Tab 2: the rules, and why each one is there. -->
       <div id="chat-info" class="chat-info" role="tabpanel" aria-labelledby="chat-tab-info" hidden>
         <h3>Who is here</h3>
-        <p>Everyone signed in to this practice account right now. You all share one account, so you can't see each
-          other's screens, but you can talk. Alice's room and Bob's room are separate: the database keeps them apart,
-          the same way it keeps everyone's lists private.</p>
+        <p id="chat-room-info">Your room is separate from the other chat rooms. Your board and profile remain private.</p>
         <h3>Roles</h3>
         <ul>
           <li><strong>Everyone is equal.</strong> There are no hosts or moderators: every visitor can read and write,
             and nobody can delete anyone else's message.</li>
           <li><strong>Your nickname is your name tag.</strong> Choose a name at the top. The site adds a suffix
-            unique across both rooms: four characters, or six when at least 50 visitors are connected to this room.</li>
+            unique across all rooms: four characters, or six when at least 50 visitors are connected to this room.</li>
           <li><strong>The filter is the referee.</strong> It checks every message before anyone sees it.</li>
         </ul>
         <h3>Rules</h3>
@@ -337,11 +335,11 @@
           <li><strong>Only the latest 100 messages stay.</strong> A chat is a conversation, not an archive.</li>
           <li><strong>Weekly refresh:</strong> the conversation reloads each Monday at 00:00 UTC without deleting messages.</li>
           <li><strong>Never share anything real:</strong> no real names, addresses, phone numbers or passwords.
-            Anyone can sign in to these practice accounts.</li>
+            Other visitors can read this room.</li>
         </ul>
-        <h3>Your own account</h3>
-        <p>Accounts you make yourself have no chat, because a room of one is a diary. Your lists there are private
-          to you.</p>
+        <h3>Your account</h3>
+        <p>Chat messages are shared with the room. Your lists and profile are private, except that the shared
+          practice accounts' names appear in public announcements.</p>
       </div>
     </div>
   </aside>

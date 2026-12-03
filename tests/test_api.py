@@ -80,6 +80,36 @@ def test_anyone_reads_announcements(client):
     assert len(client.get("/api/announcements").get_json()) >= 1
 
 
+def test_sample_announcements_follow_practice_profile_names(client, monkeypatch):
+    monkeypatch.delenv("TASKBOARD_ONLINE", raising=False)
+    rows = [
+        {"id": 1, "title": "Welcome to Taskboard",
+         "body": "A simple board for your tasks. Look around as Alice or Bob "
+                 "(the sign-in card shows their passwords), then make your own account.", "published_at": ""},
+        {"id": 2, "title": "Custom", "body": "Alice and Bob wrote this.", "published_at": ""},
+    ]
+    monkeypatch.setattr(website.board.cache, "get_json", lambda _key: rows)
+    alice = website.app.test_client()
+    bob = website.app.test_client()
+    sign_in_as(alice, "alice")
+    sign_in_as(bob, "bob")
+    old_alice = alice.get("/api/profile").get_json()["display_name"]
+    old_bob = bob.get("/api/profile").get_json()["display_name"]
+    try:
+        assert alice.patch("/api/profile", json={"display_name": "Bob Smith"}).status_code == 200
+        assert bob.patch("/api/profile", json={"display_name": "Kim"}).status_code == 200
+        result = client.get("/api/announcements").get_json()
+        assert "as Bob Smith or Kim" in result[0]["body"]
+        assert result[1]["body"] == "Alice and Bob wrote this."
+        assert rows[0]["body"].find("as Alice or Bob") >= 0
+        assert alice.patch("/api/profile", json={"display_name": ""}).status_code == 200
+        local_name = practice("alice")[0].split("@", 1)[0]
+        assert f"as {local_name} or Kim" in client.get("/api/announcements").get_json()[0]["body"]
+    finally:
+        assert alice.patch("/api/profile", json={"display_name": old_alice}).status_code == 200
+        assert bob.patch("/api/profile", json={"display_name": old_bob}).status_code == 200
+
+
 def test_board_needs_sign_in(client):
     assert client.get("/api/board").status_code == 401
 
@@ -502,11 +532,82 @@ def test_chat_is_shared_by_everyone_in_the_same_practice_account():
         assert all(m["id"] != message["id"] for m in bob.get("/api/chat").get_json()["messages"])
 
 
-def test_chat_is_only_for_the_practice_accounts(client):
+def test_chat_requires_sign_in(client):
     assert client.get("/api/chat").status_code == 401
-    with new_account(client):
-        assert client.get("/api/chat").status_code == 403
-        assert say_in_chat(client, "Anyone here?").status_code == 403
+    assert say_in_chat(client, "Anyone here?").status_code == 401
+    assert client.post("/api/chat/presence", json={"nickname": "", "idle_seconds": 0}).status_code == 401
+
+
+def test_members_chat_is_shared_and_isolated_from_practice_rooms():
+    first, second, alice, bob = (website.app.test_client() for _ in range(4))
+    with new_account(first), new_account(second):
+        assert first.get("/api/chat").get_json()["room"] == "members"
+        with chat_cleanup():
+            sign_in_as(alice, "alice")
+            sign_in_as(bob, "bob")
+            own = first.post("/api/chat/presence", json={"nickname": "Test Member", "idle_seconds": 0}).get_json()
+            other = second.post("/api/chat/presence", json={"nickname": "Test Member", "idle_seconds": 0}).get_json()
+            own_name = next(v["nickname"] for v in own["visitors"] if v["mine"])
+            other_name = next(v["nickname"] for v in other["visitors"] if v["mine"])
+            assert own_name != other_name and other["online_count"] >= 2
+            assert any(v["nickname"] == own_name and not v["mine"] for v in other["visitors"])
+            sent = say_in_chat(first, "Hello members", nickname="Test Member")
+            assert sent.status_code == 201, sent.get_json()
+            message = sent.get_json()
+            seen = second.get("/api/chat").get_json()
+            assert seen["room"] == "members"
+            assert any(m["id"] == message["id"] and not m["mine"] and m["nickname"] == own_name
+                       for m in seen["messages"])
+            assert all(m["id"] != message["id"] for m in alice.get("/api/chat").get_json()["messages"])
+            assert all(m["id"] != message["id"] for m in bob.get("/api/chat").get_json()["messages"])
+            practice_message = say_in_chat(alice, "Practice only").get_json()
+            assert all(m["id"] != practice_message["id"] for m in second.get("/api/chat").get_json()["messages"])
+            assert first.get("/api/board").get_json()[0]["id"] != second.get("/api/board").get_json()[0]["id"]
+
+            with first.session_transaction() as session:
+                first_id = session["user_id"]
+            with second.session_transaction() as session:
+                second_id = session["user_id"]
+            with website.db.as_role("authenticated", first_id) as conn:
+                assert conn.execute("DELETE FROM public.chat_messages WHERE id = %s RETURNING id",
+                                    [message["id"]]).fetchall() == []
+                assert conn.execute("UPDATE public.chat_presence SET nickname = 'Changed' "
+                                    "WHERE user_id = %s RETURNING sender", [second_id]).fetchall() == []
+                assert conn.execute("DELETE FROM public.chat_presence WHERE user_id = %s RETURNING sender",
+                                    [second_id]).fetchall() == []
+            with pytest.raises(website.psycopg.errors.InsufficientPrivilege):
+                with website.db.as_role("authenticated", first_id) as conn:
+                    conn.execute("INSERT INTO public.chat_messages (nickname, body, sender, room_key) "
+                                 "VALUES ('Test', 'wrong room', 'test-sender', 'alice')")
+
+
+def test_member_message_retention_cannot_trim_a_practice_room():
+    member = website.app.test_client()
+    with new_account(member):
+        assert member.get("/api/chat").status_code == 200
+        with member.session_transaction() as session:
+            member_id = session["user_id"]
+        marker = f"retention-{uuid.uuid4().hex[:16]}"
+        try:
+            with website.db.as_owner() as conn:
+                alice_id = conn.execute("SELECT id FROM auth.users WHERE raw_user_meta_data->>'practice' = 'alice'").fetchone()["id"]
+                for user_id, room in ((member_id, "members"), (alice_id, "alice")):
+                    conn.execute(
+                        "INSERT INTO public.chat_messages (user_id, sender, nickname, body, room_key) "
+                        "SELECT %s, %s, 'Test', %s, %s FROM generate_series(1, 101)",
+                        [user_id, marker, marker, room],
+                    )
+            with website.db.as_role("authenticated", member_id) as conn:
+                conn.execute("SELECT public.chat_trim_messages()")
+            with website.db.as_owner() as conn:
+                counts = {row["room_key"]: row["n"] for row in conn.execute(
+                    "SELECT room_key, count(*) AS n FROM public.chat_messages WHERE sender = %s GROUP BY room_key",
+                    [marker],
+                ).fetchall()}
+            assert counts == {"members": 100, "alice": 101}
+        finally:
+            with website.db.as_owner() as conn:
+                conn.execute("DELETE FROM public.chat_messages WHERE sender = %s", [marker])
 
 
 def test_chat_migrations_are_recorded_and_private(client):
@@ -604,10 +705,10 @@ def test_chat_presence_tracks_visitors_and_keeps_rooms_separate():
                 conn.execute("DELETE FROM public.chat_identities WHERE sender = ANY(%s)", [senders])
 
 
-def test_chat_presence_rejects_invalid_input_and_other_accounts(client):
+def test_chat_presence_rejects_invalid_input(client):
     assert client.post("/api/chat/presence", json={"nickname": "", "idle_seconds": 0}).status_code == 401
     with new_account(client):
-        assert client.post("/api/chat/presence", json={"nickname": "", "idle_seconds": 0}).status_code == 403
+        assert client.post("/api/chat/presence", json={"nickname": "", "idle_seconds": -1}).status_code == 400
     sign_in_as(client, "alice")
     for idle in (-1, 86401, True, "0", None):
         assert client.post("/api/chat/presence", json={"nickname": "", "idle_seconds": idle}).status_code == 400
@@ -680,13 +781,13 @@ def test_chat_suffix_length_changes_at_fifty_and_applies_to_messages():
             senders.extend(synthetic)
             with website.db.as_owner() as conn:
                 for sender in synthetic[:47]:
-                    conn.execute("INSERT INTO public.chat_presence (user_id, sender, nickname) VALUES (%s, %s, %s)",
-                                 [alice_id, sender, "Visitor"])
+                    conn.execute("INSERT INTO public.chat_presence (user_id, sender, nickname, room_key) "
+                                 "VALUES (%s, %s, %s, %s)", [alice_id, sender, "Visitor", "alice"])
             at_49 = second.post("/api/chat/presence", json={"nickname": "Kim", "idle_seconds": 0}).get_json()
             assert at_49["online_count"] == 49 and at_49["suffix_length"] == 4
             with website.db.as_owner() as conn:
-                conn.execute("INSERT INTO public.chat_presence (user_id, sender, nickname) VALUES (%s, %s, %s)",
-                             [alice_id, synthetic[-1], "Visitor"])
+                conn.execute("INSERT INTO public.chat_presence (user_id, sender, nickname, room_key) "
+                             "VALUES (%s, %s, %s, %s)", [alice_id, synthetic[-1], "Visitor", "alice"])
             at_50 = second.post("/api/chat/presence", json={"nickname": "Kim", "idle_seconds": 0}).get_json()
             assert at_50["online_count"] == 50 and at_50["suffix_length"] == 6
             assert all(len(v["nickname"].removeprefix("Visitor")) == 6
