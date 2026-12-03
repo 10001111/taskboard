@@ -267,14 +267,15 @@
         <label class="chat-nick">
           <span>Your nickname</span>
           <input id="chat-nickname" class="input" maxlength="24" autocomplete="nickname"
-            placeholder="Make one up, e.g. Sam" aria-describedby="chat-nick-help">
+            placeholder="Make one up, e.g. Kimmy" aria-describedby="chat-nick-help chat-nick-error">
         </label>
-        <p id="chat-nick-help" class="sr-only">Everyone in this room uses the same account, so a nickname is how they
-          tell you apart. It is remembered in this browser only.</p>
+        <p id="chat-nick-help" class="chat-nick-help">At least 4 characters; names must differ across both rooms.</p>
+        <p id="chat-nick-error" class="message error chat-nick-help" role="status"></p>
       </header>
 
       <!-- Tab 1: the conversation fills the sidebar; the prompt bar stays at the bottom, below the messages. -->
       <div id="chat-room" class="chat-room" role="tabpanel" aria-labelledby="chat-tab-room">
+        <p id="chat-refresh" class="chat-refresh">Weekly chat refresh: calculating…</p>
         <details class="chat-presence">
           <summary id="chat-online-count">Online visitors: unknown</summary>
           <p>Includes AFK visitors. Counts browser sessions, not necessarily different people.</p>
@@ -286,6 +287,19 @@
           <label for="chat-body" class="sr-only">Message</label>
           <textarea id="chat-body" rows="1" maxlength="300" required
             placeholder="Message everyone signed in as this account…"></textarea>
+          <details class="chat-emoji">
+            <summary>Emoji</summary>
+            <div class="chat-emoji-options" aria-label="Choose an emoji">
+              <button type="button" data-emoji="&#x1F600;" aria-label="Grinning face">&#x1F600;</button>
+              <button type="button" data-emoji="&#x1F642;" aria-label="Smiling face">&#x1F642;</button>
+              <button type="button" data-emoji="&#x1F602;" aria-label="Face with tears of joy">&#x1F602;</button>
+              <button type="button" data-emoji="&#x1F44D;" aria-label="Thumbs up">&#x1F44D;</button>
+              <button type="button" data-emoji="&#x1F44B;" aria-label="Waving hand">&#x1F44B;</button>
+              <button type="button" data-emoji="&#x2764;&#xFE0F;" aria-label="Heart">&#x2764;&#xFE0F;</button>
+              <button type="button" data-emoji="&#x1F389;" aria-label="Party popper">&#x1F389;</button>
+              <button type="button" data-emoji="&#x1F680;" aria-label="Rocket">&#x1F680;</button>
+            </div>
+          </details>
           <div class="prompt-foot">
             <span id="chat-count" class="prompt-count" aria-live="off">0 / 300</span>
             <span class="prompt-hint">Enter to send · Shift+Enter for a new line</span>
@@ -308,8 +322,8 @@
         <ul>
           <li><strong>Everyone is equal.</strong> There are no hosts or moderators: every visitor can read and write,
             and nobody can delete anyone else's message.</li>
-          <li><strong>Your nickname is your name tag.</strong> Make one up at the top. It's shown next to everything
-            you write, and only this browser remembers it.</li>
+          <li><strong>Your nickname is your name tag.</strong> Choose a unique name across both rooms. It needs at
+            least four characters for up to 50 connected visitors, then one more per additional 50.</li>
           <li><strong>The filter is the referee.</strong> It checks every message before anyone sees it.</li>
         </ul>
         <h3>Rules</h3>
@@ -321,6 +335,7 @@
           <li><strong>Short messages:</strong> at most 300 characters. Short messages keep a busy room readable.</li>
           <li><strong>One message every 3 seconds.</strong> Give others a chance to answer.</li>
           <li><strong>Only the latest 100 messages stay.</strong> A chat is a conversation, not an archive.</li>
+          <li><strong>Weekly refresh:</strong> the conversation reloads each Monday at 00:00 UTC without deleting messages.</li>
           <li><strong>Never share anything real:</strong> no real names, addresses, phone numbers or passwords.
             Anyone can sign in to these practice accounts.</li>
         </ul>

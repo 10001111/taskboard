@@ -77,7 +77,7 @@ if ([int]$existing -gt 0) { throw "The online database already has Taskboard tab
 Write-Host "1/4 The online database is empty (PostgreSQL $version)."
 
 # 2. The tables, from this folder's SQL
-foreach ($file in "00_setup.sql", "01_schema.sql", "04_kanban_upgrade.sql", "05_profiles.sql", "06_avatar_presets.sql", "07_chat.sql", "08_chat_presence.sql") {
+foreach ($file in "00_setup.sql", "01_schema.sql", "04_kanban_upgrade.sql", "05_profiles.sql", "06_avatar_presets.sql", "07_chat.sql", "08_chat_presence.sql", "09_chat_nicknames.sql") {
     Invoke-Target @("-f", (Join-Path $site "database\$file"))
 }
 Write-Host "2/4 Tables built (00, 01, 04, 05, 06)."

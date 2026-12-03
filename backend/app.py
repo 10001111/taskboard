@@ -92,11 +92,23 @@ def query_cancelled(exc):
 def database_not_upgraded(exc):
     # The board needs the columns that database/04_kanban_upgrade.sql adds (status, position, description, due_at).
     log.error("database not upgraded: %s", str(exc).splitlines()[0] if str(exc) else "")
+    if "nickname_key" in str(exc):
+        return jsonify(error="The website's database is missing an update (database/09_chat_nicknames.sql). "
+                             "Please tell the site's owner; your data is safe in the meantime."), 500
     if "avatar_preset" in str(exc):
         return jsonify(error="The website's database is missing an update (database/06_avatar_presets.sql). "
                              "Please tell the site's owner; your data is safe in the meantime."), 500
     return jsonify(error="The website's database is missing an update (database/04_kanban_upgrade.sql). "
                          "Please tell the site's owner; your data is safe in the meantime."), 500
+
+
+@app.errorhandler(psycopg.errors.UndefinedFunction)
+def function_missing(exc):
+    if "chat_name_availability" in str(exc):
+        log.error("database not upgraded: %s", str(exc).splitlines()[0] if str(exc) else "")
+        return jsonify(error="The website's database is missing an update (database/09_chat_nicknames.sql). "
+                             "Please tell the site's owner; your data is safe in the meantime."), 500
+    return database_error(exc)
 
 
 @app.errorhandler(psycopg.errors.UndefinedTable)

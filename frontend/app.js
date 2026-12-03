@@ -756,10 +756,26 @@ $("slow").addEventListener("click", async () => {
 // empty room. The sidebar folds away to a slim strip; while folded, a badge counts what you missed.
 
 const chat = { open: false, generation: 0, lastId: 0, timer: null, presenceTimer: null,
-  unread: 0, busy: false, presenceBusy: false };
+  refreshTimer: null, week: null, unread: 0, busy: false, presenceBusy: false };
 const CHAT_EVERY_MS = 4000;
 const PRESENCE_EVERY_MS = 15000;
 const CHAT_ACTIVITY_KEY = "taskboard.chatActivity";
+const DAY_MS = 86400000;
+const WEEK_MS = 7 * DAY_MS;
+
+function chatWeek() {
+  return Math.floor((Date.now() + 3 * DAY_MS) / WEEK_MS);
+}
+
+function updateChatRefresh() {
+  const left = Math.max(0, (chatWeek() + 1) * WEEK_MS - 3 * DAY_MS - Date.now());
+  const seconds = Math.floor(left / 1000);
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor(seconds % 86400 / 3600);
+  const minutes = Math.floor(seconds % 3600 / 60);
+  $("chat-refresh").textContent = `Weekly refresh in ${days}d ${hours}h ${minutes}m ${seconds % 60}s (Monday UTC)`;
+  if (chat.week !== null && chat.week !== chatWeek()) pollChat();
+}
 
 function recordChatActivity() {
   if (!chat.open) return;
@@ -784,6 +800,13 @@ async function pollPresence() {
       nickname: $("chat-nickname").value.trim(), idle_seconds: idleSeconds,
     });
     if (!chat.open || chat.generation !== generation) return;
+    $("chat-nick-help").textContent = `At least ${answer.min_nickname_length} characters; names must differ across both rooms.`;
+    $("chat-nick-error").textContent = answer.nickname_error
+      ? `${answer.nickname_error} You are currently shown as ${answer.nickname}.` : "";
+    if (!$("chat-nickname").value.trim() && !answer.nickname_error) {
+      $("chat-nickname").value = answer.nickname;
+      localStorage.setItem("taskboard.chatNickname", answer.nickname);
+    }
     $("chat-online-count").textContent = `${answer.online_count} online (including AFK)`;
     $("chat-online-badge").textContent = String(answer.online_count);
     $("chat-online-badge").setAttribute("aria-label", `${answer.online_count} online visitors, including AFK`);
@@ -841,7 +864,7 @@ function placeChat() {
   $("chat").style.top = `${Math.max(0, document.querySelector(".topbar").getBoundingClientRect().bottom)}px`;
 }
 
-function addChatMessages(messages) {
+function addChatMessages(messages, unreadAfter = 0) {
   const log = $("chat-log");
   const nearEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   for (const m of messages) {
@@ -852,7 +875,7 @@ function addChatMessages(messages) {
       el("div", { class: "chat-meta" }, el("strong", { text: m.mine ? `${m.nickname} (you)` : m.nickname }),
         el("time", { datetime: m.created_at, text: time })),
       el("div", { class: "chat-text", text: m.body })));
-    if (!m.mine && chatFolded()) chat.unread += 1;
+    if (!m.mine && chatFolded() && m.id > unreadAfter) chat.unread += 1;
   }
   // The server keeps the latest 100; the page does too, so a long visit doesn't grow without end.
   while (log.children.length > 100) log.firstElementChild.remove();
@@ -863,14 +886,22 @@ function addChatMessages(messages) {
 async function pollChat() {
   if (!chat.open || chat.busy || document.hidden) return;
   const generation = chat.generation;
+  const week = chatWeek();
+  const refresh = chat.week !== null && chat.week !== week;
+  const previousId = chat.lastId;
   chat.busy = true;
   try {
-    const answer = await api("GET", `/api/chat?after=${chat.lastId}`);
+    const answer = await api("GET", `/api/chat?after=${refresh ? 0 : chat.lastId}`);
     if (!chat.open || chat.generation !== generation) return;
+    if (refresh) {
+      $("chat-log").replaceChildren();
+      chat.lastId = 0;
+    }
+    chat.week = week;
     const room = answer.room.charAt(0).toUpperCase() + answer.room.slice(1);
     $("chat-title").textContent = `${room}'s room`;
     $("chat-body").placeholder = `Message everyone signed in as ${room}…`;
-    addChatMessages(answer.messages);
+    addChatMessages(answer.messages, refresh ? previousId : 0);
   } catch (error) {
     if (chat.open && chat.generation === generation) $("chat-message").textContent = error.message;
   } finally {
@@ -889,6 +920,7 @@ function startChat(profile) {
   document.body.classList.toggle("has-chat", wanted);
   clearInterval(chat.timer);
   clearInterval(chat.presenceTimer);
+  clearInterval(chat.refreshTimer);
   $("chat-log").replaceChildren();
   $("chat-visitors").replaceChildren();
   $("chat-online-count").textContent = "Online visitors: unknown";
@@ -896,6 +928,7 @@ function startChat(profile) {
   $("chat-online-badge").setAttribute("aria-label", "Online visitors: unknown");
   $("chat-presence-error").textContent = "";
   chat.lastId = 0;
+  chat.week = null;
   chat.unread = 0;
   if (!wanted) {
     document.body.classList.remove("chat-folded");
@@ -910,8 +943,10 @@ function startChat(profile) {
   placeChat();
   pollChat();
   pollPresence();
+  updateChatRefresh();
   chat.timer = setInterval(pollChat, CHAT_EVERY_MS);
   chat.presenceTimer = setInterval(pollPresence, PRESENCE_EVERY_MS);
+  chat.refreshTimer = setInterval(updateChatRefresh, 1000);
 }
 
 $("chat-toggle").addEventListener("click", () => setChatFolded(!chatFolded()));
@@ -959,6 +994,20 @@ function fitPrompt() {
   $("chat-send").disabled = box.value.trim() === "";
 }
 $("chat-body").addEventListener("input", fitPrompt);
+for (const button of document.querySelectorAll(".chat-emoji-options button")) {
+  button.addEventListener("click", () => {
+    const box = $("chat-body");
+    const emoji = button.dataset.emoji;
+    if (box.value.length - (box.selectionEnd - box.selectionStart) + emoji.length > box.maxLength) {
+      $("chat-message").textContent = "The message is too long to add that emoji.";
+      return;
+    }
+    box.setRangeText(emoji, box.selectionStart, box.selectionEnd, "end");
+    $("chat-message").textContent = "";
+    fitPrompt();
+    box.focus();
+  });
+}
 $("chat-body").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
