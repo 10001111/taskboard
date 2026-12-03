@@ -509,6 +509,38 @@ def test_chat_is_only_for_the_practice_accounts(client):
         assert say_in_chat(client, "Anyone here?").status_code == 403
 
 
+def test_chat_migrations_are_recorded_and_private(client):
+    sign_in_as(client, "alice")
+    response = client.get("/api/chat")
+    assert response.status_code == 200, response.get_json()
+    with website.db.as_owner() as conn:
+        applied = {row["name"] for row in conn.execute(
+            "SELECT name FROM public.taskboard_migrations"
+        ).fetchall()}
+        assert set(website.chat.migrations.CHAT_MIGRATIONS) <= applied
+        privileges = conn.execute(
+            "SELECT has_table_privilege('anon', 'public.taskboard_migrations', 'SELECT') AS anon, "
+            "has_table_privilege('authenticated', 'public.taskboard_migrations', 'SELECT') AS authenticated"
+        ).fetchone()
+        assert not privileges["anon"] and not privileges["authenticated"]
+
+
+def test_chat_migration_failure_is_retried(monkeypatch):
+    migrations = website.chat.migrations
+    calls = []
+
+    def unavailable():
+        calls.append(True)
+        raise website.psycopg.OperationalError("database unavailable")
+
+    monkeypatch.setattr(migrations, "_chat_ready", False)
+    monkeypatch.setattr(migrations.db, "as_owner", unavailable)
+    for _ in range(2):
+        with pytest.raises(website.psycopg.OperationalError):
+            migrations.ensure_chat_schema()
+    assert len(calls) == 2 and not migrations._chat_ready
+
+
 def test_chat_refuses_links_bad_words_long_and_fast_messages(client):
     with chat_cleanup():
         sign_in_as(client, "alice")

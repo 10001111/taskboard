@@ -19,6 +19,7 @@ import string
 import time
 
 import db
+import migrations
 import moderation
 import profiles
 
@@ -39,6 +40,7 @@ def room(user_id: str) -> str:
     if not name:
         raise profiles.NotAllowed("The chat is for the shared practice accounts (Alice and Bob), where several people "
                                   "use one account at once. Your own account is yours alone, so it has no chat.")
+    migrations.ensure_chat_schema()
     return name
 
 

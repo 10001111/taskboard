@@ -219,8 +219,11 @@ Setting it up, once:
 3. **The secret key.** Project → **Settings** → **Environment Variables**: `SECRET_KEY` = a long random value
    (`python -c "import secrets; print(secrets.token_hex(32))"`), and `TASKBOARD_ONLINE` = `1`. Then **Redeploy**.
 
-For an existing database, run `database/08_chat_presence.sql` if needed, then `database/10_chat_name_suffixes.sql`
-as its owner before deploying this update. The latter also replaces the old `09` nickname rule if it was installed.
+Existing databases receive the chat updates automatically when a practice account first opens chat. The backend
+applies the registered SQL files transactionally and records them in `public.taskboard_migrations`; the database
+owner must have permission to change the chat tables. For a new database, still run the setup files above first.
+New chat migrations must be added to `CHAT_MIGRATIONS` in `backend/migrations.py` and be safe to run on existing
+data; never edit a migration that has already been published.
 
 ## Safety
 
