@@ -114,7 +114,9 @@ example-website/
 │   └── move_to_online.ps1    ← copies this computer's data to an empty online database
 ├── tests/test_api.py         ← automatic checks of the API and of the privacy rules
 └── docs/
-    └── architecture.md       ← frontend, backend, database, explained for beginners
+    ├── architecture.md       ← frontend, backend, database, explained for beginners
+    ├── api-with-curl.md      ← talk to the API yourself with curl, and what HTTPS protects
+    └── taskboard.postman_collection.json ← the same requests, to import into Postman
 ```
 
 ## Run it on your computer (about 15 minutes)
@@ -180,7 +182,12 @@ on with `TASKBOARD_ONLINE=1`, because a public website must assume some visitors
 | Any number of accounts | At most 500 (`MAX_ACCOUNTS`), so the free database can't be filled up |
 
 Everywhere: every page is sent with headers that stop other sites from showing it in a frame (a look-alike can't
-wrap the real site) and only let this site's own scripts run.
+wrap the real site), only let this site's own scripts run, and refuse the camera, microphone and location.
+
+**HTTPS only.** Online, a plain `http://` address is sent to `https://` (`308`), and the browser is told to use
+HTTPS alone for two years (`Strict-Transport-Security`), so passwords and lists always travel encrypted. Want to
+see it, or call the API without the page? [docs/api-with-curl.md](docs/api-with-curl.md) walks through it with curl,
+and [docs/taskboard.postman_collection.json](docs/taskboard.postman_collection.json) has the same requests for Postman.
 
 Setting it up, once:
 

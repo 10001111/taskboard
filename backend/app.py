@@ -47,6 +47,14 @@ def security_headers(response):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "same-origin")
+    # The site never needs the camera, microphone or location, so the browser refuses them even to injected code;
+    # and a page this site opens in a new tab can't reach back into it.
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    # Online, HTTPS only: the browser remembers for two years never to use plain HTTP here. (Vercel sends the same
+    # header on its own; saying it here too keeps it if the site ever moves to another host.)
+    if config.online():
+        response.headers.setdefault("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
     response.headers.setdefault(
         "Content-Security-Policy",
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "

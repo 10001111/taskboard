@@ -444,7 +444,15 @@ def test_security_headers(client):
     page = client.get("/")
     assert page.headers["X-Frame-Options"] == "DENY"
     assert "frame-ancestors 'none'" in page.headers["Content-Security-Policy"]
+    assert "camera=()" in page.headers["Permissions-Policy"]
+    assert page.headers["Cross-Origin-Opener-Policy"] == "same-origin"
+    assert "Strict-Transport-Security" not in page.headers  # on your computer the site is plain HTTP
     assert client.get("/avatars/fox.svg").status_code == 200
+
+
+def test_https_only_online(client, monkeypatch):
+    monkeypatch.setenv("TASKBOARD_ONLINE", "1")
+    assert client.get("/api/health").headers["Strict-Transport-Security"].startswith("max-age=63072000")
 
 
 # --- the practice accounts' chat (database/07_chat.sql, backend/chat.py) ----------------------------------
