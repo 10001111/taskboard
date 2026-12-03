@@ -17,8 +17,8 @@ load_dotenv(ROOT / ".env")
 def online() -> bool:
     """True on the public website (TASKBOARD_ONLINE=1, set in Vercel). Read on every call, so tests can switch it.
 
-    Online, the practice accounts' name, email and password are locked, the slow-query testing tool is off, the
-    session cookie is sent over HTTPS only, and new accounts stop at MAX_ACCOUNTS."""
+    Online, the slow-query testing tool is off, the session cookie is sent over HTTPS only, and new accounts stop
+    at MAX_ACCOUNTS."""
     return os.environ.get("TASKBOARD_ONLINE", "").strip().lower() in ("1", "true", "yes")
 
 

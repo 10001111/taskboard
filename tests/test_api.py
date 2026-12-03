@@ -486,24 +486,45 @@ def test_practice_accounts_only_get_drawn_pictures(client):
                          [before["avatar_preset"]])
 
 
-def test_public_site_locks_the_practice_accounts(client, monkeypatch):
+@pytest.mark.parametrize("practice_name", ["alice", "bob"])
+def test_public_practice_accounts_can_change_details_but_not_upload_pictures(client, monkeypatch, practice_name):
     monkeypatch.setenv("TASKBOARD_ONLINE", "1")
     assert client.get("/api/health").get_json()["online"] is True
     assert client.post("/api/slow", json={"seconds": 1}).status_code == 403
-    email, password = practice("bob")
+    email, password = practice(practice_name)
     sign_in(client, email, password)
     profile = client.get("/api/profile").get_json()
-    assert profile["locked"] is True
-    assert client.patch("/api/profile", json={"display_name": "Rude name"}).status_code == 403
-    assert client.post("/api/profile/email", json={"email": "taken-over@example.com", "password": password}).status_code == 403
-    assert client.post("/api/profile/password", json={
-        "current_password": password, "new_password": "locked-out-1", "new_password_again": "locked-out-1",
-    }).status_code == 403
-    assert client.put("/api/profile/avatar-preset", json={"preset": profile["avatar_preset"] or "cat"}).status_code == 200
-    sign_in(client, email, password)  # nothing changed
-    with new_account(client):  # people's own accounts keep every change
-        assert client.get("/api/profile").get_json()["locked"] is False
-        assert client.patch("/api/profile", json={"display_name": "Mine"}).status_code == 200
+    with client.session_transaction() as session:
+        user_id = session["user_id"]
+    with website.db.as_owner() as conn:
+        original = conn.execute("SELECT email, encrypted_password, raw_user_meta_data::text AS metadata "
+                                "FROM auth.users WHERE id = %s", [user_id]).fetchone()
+    new_email = f"practice-{uuid.uuid4().hex[:8]}@example.com"
+    new_password = "practice-test-1234"
+    try:
+        assert profile["practice"] is True and profile["locked"] is False
+        assert client.patch("/api/profile", json={"display_name": "example.com"}).status_code == 400
+        assert client.patch("/api/profile", json={"display_name": "Test Person"}).status_code == 200
+        assert any("Test Person" in a["body"] for a in client.get("/api/announcements").get_json())
+        assert client.post("/api/profile/email", json={"email": new_email, "password": "wrong"}).status_code == 400
+        changed = client.post("/api/profile/email", json={"email": new_email, "password": password})
+        assert changed.status_code == 200 and changed.get_json()["email"] == new_email
+        assert client.post("/api/profile/password", json={
+            "current_password": password, "new_password": "example.com", "new_password_again": "example.com",
+        }).status_code == 400
+        assert client.post("/api/profile/password", json={
+            "current_password": password, "new_password": new_password, "new_password_again": new_password,
+        }).status_code == 200
+        assert {"email": new_email, "password": new_password} in client.get("/api/practice-users").get_json()
+        client.post("/api/signout")
+        sign_in(client, new_email, new_password)
+        assert client.put("/api/profile/avatar", data=PNG, content_type="image/png").status_code == 403
+    finally:
+        with website.db.as_owner() as conn:
+            conn.execute("UPDATE auth.users SET email = %s, encrypted_password = %s, raw_user_meta_data = %s::jsonb "
+                         "WHERE id = %s", [original["email"], original["encrypted_password"], original["metadata"], user_id])
+            conn.execute("UPDATE public.profiles SET display_name = %s WHERE user_id = %s",
+                         [profile["display_name"], user_id])
 
 
 def test_account_limit(client):

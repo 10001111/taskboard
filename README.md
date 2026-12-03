@@ -28,7 +28,9 @@ accounts let you explore the website; do not put sensitive personal information 
    overdue. Moving the card to Done stops the clock.
 6. **Make it yours.** Click your name in the top bar to change your **picture**, your **name**, your sign-in
    **email** or your **password**. Changing the email or the password asks for your current password first, so
-   nobody who finds your device unlocked can lock you out.
+   nobody who finds your device unlocked can lock you out. The practice accounts are shared: their email and password
+   appear on the sign-in card, and anyone using them can change their details. Their names and passwords must not
+   contain links, email addresses or blocked words. Never use a personal email or password.
 7. **Chat with the others.** The **Chat** sidebar opens for every signed-in account. People using Alice or Bob
    share that practice account's room; signed-up accounts share a separate members' room. Make up a nickname
    in the field at the top, then type in the prompt bar at the bottom: Enter sends, Shift+Enter starts a new line.
@@ -196,7 +198,7 @@ on with `TASKBOARD_ONLINE=1`, because a public website must assume some visitors
 
 | On your computer | Online (`TASKBOARD_ONLINE=1`) |
 |---|---|
-| Everything on the profile card can change | Alice's and Bob's name, email and password are locked (anyone can use those accounts) |
+| Profile details can change | Profile details can change; practice-account sign-in details are public and shared |
 | Testing tools card (the 20-second slow query) | Hidden, and `/api/slow` refuses: anyone could tie up the database with it |
 | Session cookie over plain HTTP | Session cookie over HTTPS only (`Secure`) |
 | Any number of accounts | At most 500 (`MAX_ACCOUNTS`), so the free database can't be filled up |

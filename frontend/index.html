@@ -109,8 +109,9 @@
         </button>
       </div>
       <p id="profile-message" class="message" role="status" aria-live="polite"></p>
-      <p id="locked-note" class="message" hidden>This is the public site: Alice's and Bob's name, email and password
-        are shared by everyone, so they can't be changed here. Make your own account to try those.</p>
+      <p id="practice-profile-note" class="message" hidden>This is a shared practice account. Anyone can change it:
+        its name appears in announcements, and its email and password are shown on the sign-in page. Never use your
+        personal email or a real password here.</p>
       <div class="profile-grid">
         <div class="profile-picture">
           <span id="profile-avatar" class="avatar avatar-xl" aria-hidden="true"></span>
@@ -168,9 +169,8 @@
       </div>
       <p class="db-note">Your name and picture are private, except that the shared practice accounts' names appear
         in public announcements. To change your email or password, the website
-        first asks for your current password, so nobody who finds your device unlocked can lock you out. Passwords
-        are never stored as you type them: the database keeps only a scrambled copy (a bcrypt hash) that can check
-        a password but can't be turned back into it. What isn't kept can't be stolen.</p>
+        first asks for your current password. Regular account passwords are stored as bcrypt hashes. Shared practice
+        accounts also store a readable copy so everyone can sign in; never use a real password for them.</p>
     </section>
 
     <!-- Signed in: the board. -->

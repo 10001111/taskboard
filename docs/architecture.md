@@ -238,7 +238,7 @@ requests: who is signed in is in the signed cookie, everything else is in Postgr
 
 The database is Neon. Neon gives no superuser, which is why `database/00_setup.sql` needs only the database owner
 to make the roles, `auth.users`, `auth.uid()` and pgcrypto: the same file works on your computer and online. With `TASKBOARD_ONLINE=1`
-the backend locks Alice's and Bob's name, email and password (anyone can sign in to them), turns the slow query
+the backend keeps the practice accounts shared and their sign-in details public, turns the slow query
 off, sends the session cookie over HTTPS only and stops new accounts at `MAX_ACCOUNTS` (500). Every response,
 online or not, carries `X-Frame-Options: DENY` and a Content-Security-Policy (`frame-ancestors 'none'`,
 `script-src 'self'`), so no other site can wrap the real one in a frame and no injected script can run.

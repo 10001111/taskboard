@@ -189,7 +189,12 @@ function refreshNews() {
 }
 
 setInterval(refreshNews, 30000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshNews(); });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    refreshNews();
+    if (!state.user) loadPracticeHint();
+  }
+});
 
 // --- signing in and out ------------------------------------------------------------------------
 
@@ -225,6 +230,7 @@ $("account-form").addEventListener("submit", async (event) => {
     say(action === "signup" ? "Account created. Press + New list to make your first list." : "");
   } catch (error) {
     alertInCard(error.message);
+    if (action === "signin") loadPracticeHint();
   }
 });
 
@@ -258,7 +264,7 @@ async function loadPracticeHint() {
     const parts = ["Practice users: "];
     users.forEach((u, i) => {
       if (i) parts.push(", ");
-      // After a password change the hint can't know the new one: PostgreSQL keeps only a hash.
+      // An administrator may have reset the password without telling the website.
       parts.push(el("code", { text: u.email }), " / ", u.password ? el("code", { text: u.password }) : el("em", { text: "password changed" }));
     });
     parts.push(". Or make your own account.");
@@ -290,15 +296,10 @@ function showWho(profile) {
   avatarContent($("avatar"), profile);
   avatarContent($("profile-avatar"), profile);
   $("avatar-remove").hidden = !(profile.has_avatar || profile.avatar_preset);
-  // Alice and Bob: drawn pictures only. On the public site their name, email and password are locked too.
+  // The shared practice accounts may only use drawn pictures.
   $("upload-label").hidden = $("upload-note").hidden = Boolean(profile.practice);
   $("practice-picture-note").hidden = !profile.practice;
-  $("locked-note").hidden = !profile.locked;
-  for (const id of ["name-form", "email-form", "password-form"]) {
-    const form = $(id);
-    form.setAttribute("aria-disabled", String(Boolean(profile.locked)));
-    for (const control of form.querySelectorAll("input, button")) control.disabled = Boolean(profile.locked);
-  }
+  $("practice-profile-note").hidden = !profile.practice;
   for (const button of document.querySelectorAll(".preset")) {
     button.setAttribute("aria-pressed", String(button.dataset.preset === profile.avatar_preset));
   }
@@ -368,6 +369,7 @@ $("email-form").addEventListener("submit", async (event) => {
     showWho(profile);
     state.user = { ...state.user, email: profile.email };
     sayProfile(`Email changed to ${profile.email}. Sign in with it from now on.`);
+    if (profile.practice) loadPracticeHint();
     loadNews().catch(error => sayProfile(`Email changed, but announcements could not refresh: ${error.message}`, true));
   } catch (error) {
     sayProfile(error.message, true);
@@ -387,6 +389,7 @@ $("password-form").addEventListener("submit", async (event) => {
       current_password: fields[0].value, new_password: fields[1].value, new_password_again: fields[2].value,
     });
     sayProfile("Password changed. Sign in with the new one from now on.");
+    if (state.profile && state.profile.practice) loadPracticeHint();
   } catch (error) {
     sayProfile(error.message, true);
   } finally {

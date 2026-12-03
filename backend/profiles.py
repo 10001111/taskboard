@@ -9,7 +9,6 @@ browser can't take over the account by changing its email.
 import psycopg
 
 import auth
-import config
 import db
 import moderation
 
@@ -74,14 +73,6 @@ def _practice(user_id: str) -> str | None:
     return row["mark"] if row and row["mark"] in PRACTICE_PASSWORDS else None
 
 
-def _refuse_if_locked(user_id: str) -> None:
-    """On the public site, nobody may change a practice account's name, email or password: anyone can sign in to
-    them, so one visitor could otherwise lock the next one out or rename the account to something offensive."""
-    if config.online() and _practice(user_id):
-        raise NotAllowed("On the public site, Alice's and Bob's name, email and password can't be changed: they're "
-                         "shared by everyone. Make your own account to try it.")
-
-
 def _ensure(conn) -> None:
     """Accounts made after 05_profiles.sql get their profile row the first time it's needed."""
     conn.execute("INSERT INTO public.profiles (user_id) VALUES (DEFAULT) ON CONFLICT (user_id) DO NOTHING")
@@ -95,8 +86,7 @@ def get(user_id: str, email: str) -> dict:
             "floor(extract(epoch FROM updated_at))::bigint AS version FROM public.profiles"
         ).fetchone()
     practice = _practice(user_id) is not None
-    # practice: only drawn pictures; locked: name, email and password can't change (public site only)
-    return {"email": email, **row, "practice": practice, "locked": practice and config.online()}
+    return {"email": email, **row, "practice": practice, "locked": False}
 
 
 def set_name(user_id: str, email: str, name) -> dict:
@@ -105,7 +95,11 @@ def set_name(user_id: str, email: str, name) -> dict:
     name = name.strip()
     if len(name) > MAX_NAME:
         raise ValueError(f"A name has at most {MAX_NAME} characters.")
-    _refuse_if_locked(user_id)
+    if name and _practice(user_id):
+        try:
+            moderation.check(name, "name")
+        except ValueError:
+            raise ValueError("Practice account names are public: use a name without links, email addresses or rude words.") from None
     with db.as_role("authenticated", user_id) as conn:
         _ensure(conn)
         conn.execute("UPDATE public.profiles SET display_name = %s, updated_at = now()", [name])
@@ -164,7 +158,6 @@ def change_email(user_id: str, new_email, password) -> str:
     new_email = new_email.strip().lower()
     if not auth.EMAIL.match(new_email):
         raise auth.AuthError("Enter an email address such as you@example.com.")
-    _refuse_if_locked(user_id)
     try:
         with db.as_owner() as conn:
             row = conn.execute(
@@ -182,6 +175,15 @@ def change_email(user_id: str, new_email, password) -> str:
 MAX_PASSWORD_BYTES = 72  # bcrypt ignores anything longer, so a longer password would be silently cut
 
 
+def _check_practice_password(user_id: str, password: str) -> None:
+    if _practice(user_id):
+        try:
+            moderation.check(password, "password")
+        except ValueError:
+            raise auth.AuthError("Practice account passwords are shown to everyone on the sign-in card, so pick one "
+                                 "without links, email addresses or rude words.") from None
+
+
 def change_password(user_id: str, current, new, again=None) -> None:
     """Change the password in auth.users, after checking the current one. PostgreSQL hashes the new one with bcrypt
     (extensions.crypt + gen_salt('bf')), exactly as sign-up does."""
@@ -195,7 +197,7 @@ def change_password(user_id: str, current, new, again=None) -> None:
         raise auth.AuthError(f"Use a new password of at most {MAX_PASSWORD_BYTES} bytes (bcrypt's limit).")
     if new == current:
         raise auth.AuthError("The new password is the same as the current one.")
-    _refuse_if_locked(user_id)
+    _check_practice_password(user_id, new)
     with db.as_owner() as conn:
         row = conn.execute(
             "UPDATE auth.users SET encrypted_password = extensions.crypt(%s, extensions.gen_salt('bf')), "
@@ -223,13 +225,7 @@ def set_forgotten_password(user_id: str, new, again) -> None:
         raise auth.AuthError(f"Use a new password of at least {auth.MIN_PASSWORD} characters.")
     if len(new.encode("utf-8")) > MAX_PASSWORD_BYTES:
         raise auth.AuthError(f"Use a new password of at most {MAX_PASSWORD_BYTES} bytes (bcrypt's limit).")
-    if _practice(user_id):
-        # Alice's and Bob's password is shown to everyone on the sign-in card, so it has to be fit to show.
-        try:
-            moderation.check(new, "password")
-        except ValueError:
-            raise auth.AuthError("Alice's and Bob's passwords are shown to everyone on the sign-in card, so pick one "
-                                 "without links, email addresses or rude words.") from None
+    _check_practice_password(user_id, new)
     with db.as_owner() as conn:
         conn.execute(
             "UPDATE auth.users SET encrypted_password = extensions.crypt(%s, extensions.gen_salt('bf')), "
