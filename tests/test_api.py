@@ -67,6 +67,13 @@ def test_health(client):
     assert answer["ok"] is True
 
 
+def test_favicon_ico_is_the_site_icon(client):
+    answer = client.get("/favicon.ico")
+    assert answer.status_code == 200 and answer.mimetype == "image/svg+xml"
+    assert answer.data == (website.FRONTEND / "favicon.svg").read_bytes()
+    answer.close()
+
+
 def test_anyone_reads_announcements(client):
     assert len(client.get("/api/announcements").get_json()) >= 1
 

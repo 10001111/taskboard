@@ -131,6 +131,13 @@ def index():
     return send_from_directory(FRONTEND, "index.html")
 
 
+@app.get("/favicon.ico")
+def favicon():
+    """Browsers ask for /favicon.ico on their own (on error pages too, which have no <link rel="icon">):
+    answer with the site's one icon, the SVG, instead of a 404 in the console."""
+    return send_from_directory(FRONTEND, "favicon.svg", mimetype="image/svg+xml")
+
+
 # --- API: public -----------------------------------------------------------------------------------
 
 @app.get("/api/health")
