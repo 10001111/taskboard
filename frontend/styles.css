@@ -22,6 +22,8 @@
   --ok-bg: #e5f3ea;  --ok-fg: #17603a;
   --soon-bg: #fff1d6; --soon-fg: #7a4b00;
   --radius: 12px;
+  --chat-width: 340px;
+  --chat-folded: 44px;
   color-scheme: light;
   font-family: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
   color: var(--text);
@@ -266,6 +268,40 @@ html[data-theme="dark"] .eyebrow { color: #7fd1a0; }
 /* always-there cards */
 .extras { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
 .news { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.chat-sidebar { position: fixed; top: 64px; right: 0; bottom: 0; z-index: 20; display: flex;
+  width: var(--chat-width); background: var(--surface); border-left: 1px solid var(--border);
+  box-shadow: -4px 0 16px var(--shadow); transition: width .2s ease; }
+.chat-sidebar.folded { width: var(--chat-folded); }
+.chat-toggle { flex: 0 0 var(--chat-folded); display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 14px 0; border: none; border-right: 1px solid var(--border); background: var(--colbg); color: var(--text);
+  font-weight: 700; cursor: pointer; }
+.chat-toggle:hover { background: var(--hover); }
+.chat-toggle-arrow { font-size: 1.4rem; line-height: 1; transition: transform .2s ease; }
+.chat-sidebar.folded .chat-toggle-arrow { transform: rotate(180deg); }
+.chat-toggle-label { writing-mode: vertical-rl; transform: rotate(180deg); letter-spacing: .08em; }
+.chat-unread { min-width: 22px; padding: 2px 6px; border-radius: 999px; background: var(--primary); color: #fff;
+  font-size: 0.75rem; }
+.chat-panel { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px; overflow-y: auto; }
+.chat-sidebar.folded .chat-panel { display: none; }
+.chat-panel h2 { font-size: 1.1rem; }
+.chat-log { list-style: none; margin: 0; padding: 10px; display: flex; flex-direction: column; gap: 8px;
+  flex: 1 1 200px; min-height: 160px; overflow-y: auto; background: var(--colbg); border-radius: 8px; }
+.chat-log:empty::before { content: "No messages yet. Start the conversation."; color: var(--muted); margin: auto; text-align: center; }
+.chat-msg { max-width: 85%; align-self: flex-start; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; padding: 6px 10px; overflow-wrap: anywhere; }
+.chat-msg.mine { align-self: flex-end; border-color: var(--primary); }
+.chat-meta { display: flex; gap: 8px; align-items: baseline; font-size: 0.75rem; color: var(--muted); }
+.chat-meta strong { color: var(--text); font-size: 0.8rem; }
+.chat-form { display: flex; flex-direction: column; gap: 8px; }
+.chat-form label { display: flex; flex-direction: column; gap: 4px; }
+/* Room for the sidebar, so it never covers the board. */
+body.has-chat .page, body.has-chat .footer-inner { padding-right: calc(var(--chat-width) + 24px); }
+body.has-chat.chat-folded .page, body.has-chat.chat-folded .footer-inner { padding-right: calc(var(--chat-folded) + 24px); }
+@media (max-width: 900px) {
+  /* On a narrow screen the open chat lies over the page instead of squeezing it. */
+  .chat-sidebar { width: min(100vw, var(--chat-width)); }
+  body.has-chat .page, body.has-chat .footer-inner { padding-right: calc(var(--chat-folded) + 16px); }
+}
 
 /* footer */
 .footer { background: var(--surface); border-top: 1px solid var(--border); }

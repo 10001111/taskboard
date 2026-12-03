@@ -29,7 +29,12 @@ it never asks for anything real, so you can explore freely.
 6. **Make it yours.** Click your name in the top bar to change your **picture**, your **name**, your sign-in
    **email** or your **password**. Changing the email or the password asks for your current password first, so
    nobody who finds your device unlocked can lock you out.
-7. **Dark mode** is one click away in the top bar. **Delete** always takes two clicks, so nothing goes by accident.
+7. **Chat with the others (Alice and Bob only).** Many people can be signed in as Alice at the same moment, each
+   alone with the same lists. The **Chat** sidebar on the right turns that crowd into company: everyone signed in
+   to the same practice account shares one room. Pick a nickname, say hello, and fold the sidebar away with the
+   arrow on its left edge when you want the whole screen for your board; a badge counts what you missed. Your own
+   account has no chat, because a room of one is a diary.
+8. **Dark mode** is one click away in the top bar. **Delete** always takes two clicks, so nothing goes by accident.
 
 The **Announcements** card is news for everyone, signed in or not. Public things stay public; your lists never are.
 
@@ -48,6 +53,11 @@ them, the website keeps a readable copy of *their* passwords to show on the sign
 a real password. For the same reason, their picture can only be one of the website's eight drawings: nobody can give
 a shared account an offensive photo or a real person's face. A photo you upload to your own account is seen only by
 you.
+
+The practice accounts' chat is public too, so it protects itself: messages are short (300 characters), each visitor
+may send one every 3 seconds, links and email addresses are refused (a public chat is where scams spread), common
+swear words and slurs are refused, and only the latest 100 messages are kept. Alice's room and Bob's room are
+separate, by the same database rule that keeps everyone's lists private.
 
 ## How it is built
 
@@ -85,6 +95,8 @@ example-website/
 │   ├── board.py              ← service layer: lists, tasks, announcements
 │   ├── profiles.py           ← service layer: your picture, name, email and password; the practice-user hint
 │   ├── db.py                 ← data layer: the only file that connects to PostgreSQL
+│   ├── chat.py               ← service layer: the practice accounts' chat rooms
+│   ├── moderation.py         ← the chat's filter: no links, no swear words or slurs
 │   ├── cache.py              ← optional Redis (a visit counter and a 60-second cache)
 │   └── config.py             ← reads .env
 ├── database/                 ← SQL you run once, in order, to build the database
@@ -95,6 +107,7 @@ example-website/
 │   ├── 04_kanban_upgrade.sql ← the board's columns (status, position, description, due date) and a trigger
 │   ├── 05_profiles.sql       ← names and pictures, private to each account
 │   ├── 06_avatar_presets.sql ← the drawn pictures
+│   ├── 07_chat.sql           ← a chat room for each practice account
 │   └── move_to_online.ps1    ← copies this computer's data to an empty online database
 ├── tests/test_api.py         ← automatic checks of the API and of the privacy rules
 └── docs/
@@ -116,7 +129,7 @@ You need **PostgreSQL 16 or later** (with `psql`, which comes with it) and **Pyt
 2. **Build the tables.** In this folder, run the SQL files in order, as the owner (it asks for the password):
 
    ```powershell
-   foreach ($f in "00_setup", "01_schema", "02_seed", "04_kanban_upgrade", "05_profiles", "06_avatar_presets") {
+   foreach ($f in "00_setup", "01_schema", "02_seed", "04_kanban_upgrade", "05_profiles", "06_avatar_presets", "07_chat") {
        psql "postgresql://taskboard_owner@localhost:5432/taskboard" -v ON_ERROR_STOP=1 -f "database\$f.sql"
    }
    ```
@@ -170,7 +183,7 @@ Setting it up, once:
 
 1. **The database.** In Vercel, open the project → **Storage** → **Create Database** → **Neon** (free). Vercel adds
    `DATABASE_URL` and `DATABASE_URL_UNPOOLED` to the project by itself; the website uses the unpooled one.
-2. **The tables.** Run the same files as on your computer (`00`, `01`, `02`, `04`, `05`, `06`), as the owner
+2. **The tables.** Run the same files as on your computer (`00`, `01`, `02`, `04`, `05`, `06`, `07`), as the owner
    (`neondb_owner`), with the address from Neon's **Connect** box. `00_setup.sql` needs no superuser, which is
    exactly what Neon doesn't give. **Or move your computer's data there instead**:
    `.\database\move_to_online.ps1 -Target "postgresql://neondb_owner@<host>/neondb"` builds the same tables in an

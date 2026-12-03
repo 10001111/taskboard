@@ -10,6 +10,7 @@ Routes stay thin: they read the request, call auth.py or board.py, and turn the 
 into JSON. The rules live in board.py and, above all, in the database's Row Level Security.
 """
 import logging
+import time
 from functools import wraps
 
 import psycopg
@@ -18,6 +19,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory, sessio
 import auth
 import board
 import cache
+import chat
 import config
 import db
 import profiles
@@ -89,10 +91,11 @@ def database_not_upgraded(exc):
 
 
 @app.errorhandler(psycopg.errors.UndefinedTable)
-def profiles_missing(exc):
-    # Profiles need the table that database/05_profiles.sql creates.
+def table_missing(exc):
+    # Profiles need the table that database/05_profiles.sql creates, the chat the one 07_chat.sql creates.
     log.error("table missing: %s", str(exc).splitlines()[0] if str(exc) else "")
-    return jsonify(error="The website's database is missing an update (database/05_profiles.sql). "
+    file = "07_chat.sql" if "chat_messages" in str(exc) else "05_profiles.sql"
+    return jsonify(error=f"The website's database is missing an update (database/{file}). "
                          "Please tell the site's owner; your data is safe in the meantime."), 500
 
 
@@ -328,6 +331,37 @@ def put_avatar_preset():
 @signed_in
 def delete_avatar():
     return jsonify(profiles.clear_avatar(session["user_id"], session["email"]))
+
+
+# --- API: the practice accounts' chat (backend/chat.py) -------------------------------------------------
+
+def _chat_sender() -> str:
+    """This visitor's random sender id, made on first use and kept in their signed cookie."""
+    if "chat_sender" not in session:
+        session["chat_sender"] = chat.new_sender()
+    return session["chat_sender"]
+
+
+@app.get("/api/chat")
+@signed_in
+def get_chat():
+    """The room's messages. ?after=<id> returns only newer ones, so the page can ask every few seconds cheaply."""
+    try:
+        after = max(0, int(request.args.get("after", 0)))
+    except ValueError:
+        raise ValueError("after must be a number.") from None
+    return jsonify(chat.messages(session["user_id"], session.get("chat_sender"), after))
+
+
+@app.post("/api/chat")
+@signed_in
+def post_chat():
+    """Send a message: {"nickname": "Sam", "body": "Hello!"}."""
+    data = body()
+    message = chat.post(session["user_id"], _chat_sender(), data.get("nickname"), data.get("body"),
+                        session.get("chat_last_sent"))
+    session["chat_last_sent"] = time.time()
+    return jsonify(message), 201
 
 
 if __name__ == "__main__":

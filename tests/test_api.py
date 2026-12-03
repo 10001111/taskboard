@@ -445,3 +445,62 @@ def test_security_headers(client):
     assert page.headers["X-Frame-Options"] == "DENY"
     assert "frame-ancestors 'none'" in page.headers["Content-Security-Policy"]
     assert client.get("/avatars/fox.svg").status_code == 200
+
+
+# --- the practice accounts' chat (database/07_chat.sql, backend/chat.py) ----------------------------------
+
+@contextmanager
+def chat_cleanup():
+    """Remember the newest message id before the test, and delete every message the test added afterwards."""
+    with website.db.as_owner() as conn:
+        before = conn.execute("SELECT coalesce(max(id), 0) AS n FROM public.chat_messages").fetchone()["n"]
+    try:
+        yield
+    finally:
+        with website.db.as_owner() as conn:
+            conn.execute("DELETE FROM public.chat_messages WHERE id > %s AND nickname LIKE 'Test %%'", [before])
+
+
+def say_in_chat(client, body, nickname="Test Sam"):
+    return client.post("/api/chat", json={"nickname": nickname, "body": body})
+
+
+def test_chat_is_shared_by_everyone_in_the_same_practice_account():
+    first, second, bob = (website.app.test_client() for _ in range(3))
+    with chat_cleanup():
+        sign_in_as(first, "alice")
+        sign_in_as(second, "alice")  # a second visitor, signed in as Alice at the same time
+        sign_in_as(bob, "bob")
+        sent = say_in_chat(first, "Hello from the first tab")
+        assert sent.status_code == 201, sent.get_json()
+        message = sent.get_json()
+        assert message["mine"] is True and message["nickname"] == "Test Sam"
+
+        seen = second.get("/api/chat").get_json()
+        assert seen["room"] == "alice"
+        mine = [m for m in seen["messages"] if m["id"] == message["id"]]
+        assert mine and mine[0]["mine"] is False and "sender" not in mine[0]  # nobody sees another's sender id
+        assert second.get(f"/api/chat?after={message['id']}").get_json()["messages"] == []
+
+        # Bob's room is another room: RLS hides Alice's messages from it
+        assert all(m["id"] != message["id"] for m in bob.get("/api/chat").get_json()["messages"])
+
+
+def test_chat_is_only_for_the_practice_accounts(client):
+    assert client.get("/api/chat").status_code == 401
+    with new_account(client):
+        assert client.get("/api/chat").status_code == 403
+        assert say_in_chat(client, "Anyone here?").status_code == 403
+
+
+def test_chat_refuses_links_bad_words_long_and_fast_messages(client):
+    with chat_cleanup():
+        sign_in_as(client, "alice")
+        for body in ("see example.com", "https://x.y", "mail me at a@b.co", "what the f u c k", "sh1t happens",
+                     "x" * 301, "   "):
+            assert say_in_chat(client, body).status_code == 400, body
+        assert say_in_chat(client, "fine", nickname="b!tch").status_code == 400
+        assert say_in_chat(client, "fine", nickname="").status_code == 400
+        assert say_in_chat(client, "A friendly hello").status_code == 201
+        too_soon = say_in_chat(client, "And again straight away")
+        assert too_soon.status_code == 400 and "3 seconds" in too_soon.get_json()["error"]

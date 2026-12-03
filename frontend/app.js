@@ -188,6 +188,7 @@ function showSignedIn(user) {
   $("account").querySelector(".message")?.remove();
   if (!user) {
     state.profile = null;
+    startChat(null);
     showProfile(false);
     loadPracticeHint();
     return;
@@ -266,6 +267,7 @@ function avatarContent(holder, profile) {
 
 function showWho(profile) {
   state.profile = profile;
+  startChat(profile);
   $("who-name").textContent = profile.display_name || profile.email;
   $("who-email").textContent = profile.display_name ? profile.email : "";
   avatarContent($("avatar"), profile);
@@ -742,6 +744,127 @@ $("slow").addEventListener("click", async () => {
     result.textContent = `Stopped after ${seconds} s: ${error.message}`;
   } finally {
     button.disabled = false;
+  }
+});
+
+// --- the practice accounts' chat (a sidebar on the right) -----------------------------------------------
+// Everyone signed in as Alice (or Bob) shares that account's room. The page asks for new messages every few
+// seconds (only those after the last one it has), and stops asking while the tab is hidden: no point talking to an
+// empty room. The sidebar folds away to a slim strip; while folded, a badge counts what you missed.
+
+const chat = { open: false, lastId: 0, timer: null, unread: 0, busy: false };
+const CHAT_EVERY_MS = 4000;
+
+function chatFolded() {
+  return $("chat").classList.contains("folded");
+}
+
+function setChatFolded(folded) {
+  $("chat").classList.toggle("folded", folded);
+  document.body.classList.toggle("chat-folded", folded);
+  $("chat-toggle").setAttribute("aria-expanded", String(!folded));
+  $("chat-toggle").setAttribute("aria-label", folded ? "Open the chat" : "Fold the chat away");
+  localStorage.setItem("taskboard.chatFolded", folded ? "1" : "0");
+  if (!folded) {
+    chat.unread = 0;
+    showUnread();
+    scrollChatToEnd();
+  }
+}
+
+function showUnread() {
+  $("chat-unread").hidden = chat.unread === 0;
+  $("chat-unread").textContent = chat.unread > 99 ? "99+" : String(chat.unread);
+}
+
+function scrollChatToEnd() {
+  const log = $("chat-log");
+  log.scrollTop = log.scrollHeight;
+}
+
+function placeChat() {
+  // Start just below the top bar while it is on screen, then use the full height once it has scrolled away.
+  $("chat").style.top = `${Math.max(0, document.querySelector(".topbar").getBoundingClientRect().bottom)}px`;
+}
+
+function addChatMessages(messages) {
+  const log = $("chat-log");
+  const nearEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  for (const m of messages) {
+    if (m.id <= chat.lastId) continue;
+    chat.lastId = m.id;
+    const time = new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    log.append(el("li", { class: m.mine ? "chat-msg mine" : "chat-msg" },
+      el("div", { class: "chat-meta" }, el("strong", { text: m.mine ? `${m.nickname} (you)` : m.nickname }),
+        el("time", { datetime: m.created_at, text: time })),
+      el("div", { text: m.body })));
+    if (!m.mine && chatFolded()) chat.unread += 1;
+  }
+  // The server keeps the latest 100; the page does too, so a long visit doesn't grow without end.
+  while (log.children.length > 100) log.firstElementChild.remove();
+  showUnread();
+  if (nearEnd || messages.some((m) => m.mine)) scrollChatToEnd();
+}
+
+async function pollChat() {
+  if (!chat.open || chat.busy || document.hidden) return;
+  chat.busy = true;
+  try {
+    const answer = await api("GET", `/api/chat?after=${chat.lastId}`);
+    const room = answer.room.charAt(0).toUpperCase() + answer.room.slice(1);
+    $("chat-title").textContent = `Chat: everyone signed in as ${room}`;
+    addChatMessages(answer.messages);
+  } catch (error) {
+    $("chat-message").textContent = error.message;
+  } finally {
+    chat.busy = false;
+  }
+}
+
+function startChat(profile) {
+  const wanted = Boolean(profile && profile.practice);
+  if (wanted === chat.open) return;
+  chat.open = wanted;
+  $("chat").hidden = !wanted;
+  document.body.classList.toggle("has-chat", wanted);
+  clearInterval(chat.timer);
+  $("chat-log").replaceChildren();
+  chat.lastId = 0;
+  chat.unread = 0;
+  if (!wanted) {
+    document.body.classList.remove("chat-folded");
+    return;
+  }
+  $("chat-title").textContent = "Chat";
+  $("chat-nickname").value = localStorage.getItem("taskboard.chatNickname") || "";
+  setChatFolded(localStorage.getItem("taskboard.chatFolded") === "1");
+  placeChat();
+  pollChat();
+  chat.timer = setInterval(pollChat, CHAT_EVERY_MS);
+}
+
+$("chat-toggle").addEventListener("click", () => setChatFolded(!chatFolded()));
+window.addEventListener("scroll", placeChat, { passive: true });
+window.addEventListener("resize", placeChat);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pollChat(); });
+
+$("chat-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const nickname = $("chat-nickname").value.trim();
+  const body = $("chat-body").value.trim();
+  const button = event.submitter;
+  if (button) button.disabled = true;
+  try {
+    const message = await api("POST", "/api/chat", { nickname, body });
+    localStorage.setItem("taskboard.chatNickname", nickname);
+    $("chat-body").value = "";
+    $("chat-message").textContent = "";
+    addChatMessages([message]);
+  } catch (error) {
+    $("chat-message").textContent = error.message;
+  } finally {
+    if (button) button.disabled = false;
+    $("chat-body").focus();
   }
 });
 

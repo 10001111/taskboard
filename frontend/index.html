@@ -232,6 +232,35 @@
     </div>
   </main>
 
+  <!-- The practice accounts' chat: a sidebar on the right. Its handle on the left edge folds it away to a slim strip
+       and back, so the board can have the whole width when you want to focus. Hidden for every other account. -->
+  <aside id="chat" class="chat-sidebar" aria-labelledby="chat-title" hidden>
+    <button type="button" id="chat-toggle" class="chat-toggle" aria-expanded="true" aria-controls="chat-panel"
+      aria-label="Fold the chat away">
+      <span class="chat-toggle-arrow" aria-hidden="true">&rsaquo;</span>
+      <span class="chat-toggle-label">Chat</span>
+      <span id="chat-unread" class="chat-unread" hidden></span>
+    </button>
+    <div id="chat-panel" class="chat-panel">
+      <h2 id="chat-title">Chat</h2>
+      <p class="muted small">Everyone signed in to this practice account right now shares this room. You can't see
+        each other's screens, but you can say hello. Be kind: strangers read every word.</p>
+      <ol id="chat-log" class="chat-log" aria-live="polite" aria-label="Messages"></ol>
+      <form id="chat-form" class="chat-form">
+        <label><span class="field-label">Your nickname</span>
+          <input id="chat-nickname" class="input" maxlength="24" autocomplete="nickname" required
+            placeholder="For example Sam"></label>
+        <label><span class="field-label">Message</span>
+          <input id="chat-body" class="input" maxlength="300" autocomplete="off" required
+            placeholder="Say something (no links, keep it friendly)"></label>
+        <button type="submit" class="btn-primary">Send</button>
+      </form>
+      <p id="chat-message" class="message" role="status" aria-live="polite"></p>
+      <p class="muted small">Messages are short (300 characters), one every 3 seconds, and only the latest 100 stay:
+        a chat is a conversation, not an archive. Your nickname is remembered in this browser only.</p>
+    </div>
+  </aside>
+
   <footer class="footer">
     <div class="footer-inner">
       <span class="health"><span id="health-dot" class="dot" aria-hidden="true"></span><span id="health">Checking the connection…</span></span>
