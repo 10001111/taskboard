@@ -84,9 +84,9 @@ def test_sample_announcements_follow_practice_profile_names(client, monkeypatch)
     monkeypatch.delenv("TASKBOARD_ONLINE", raising=False)
     rows = [
         {"id": 1, "title": "Welcome to Taskboard",
-         "body": "A simple board for your tasks. Look around as Alice or Bob "
+         "body": "A simple board for your tasks. Look around as {{practice_alice}} or {{practice_bob}} "
                  "(the sign-in card shows their passwords), then make your own account.", "published_at": ""},
-        {"id": 2, "title": "Custom", "body": "Alice and Bob wrote this.", "published_at": ""},
+        {"id": 2, "title": "Custom", "body": "Alice and Bob wrote {{practice_alice}}.", "published_at": ""},
     ]
     monkeypatch.setattr(website.board.cache, "get_json", lambda _key: rows)
     alice = website.app.test_client()
@@ -97,17 +97,35 @@ def test_sample_announcements_follow_practice_profile_names(client, monkeypatch)
     old_bob = bob.get("/api/profile").get_json()["display_name"]
     try:
         assert alice.patch("/api/profile", json={"display_name": "Bob Smith"}).status_code == 200
+        bob_name = old_bob or practice("bob")[0].split("@", 1)[0]
+        assert f"as Bob Smith or {bob_name}" in client.get("/api/announcements").get_json()[0]["body"]
         assert bob.patch("/api/profile", json={"display_name": "Kim"}).status_code == 200
         result = client.get("/api/announcements").get_json()
         assert "as Bob Smith or Kim" in result[0]["body"]
-        assert result[1]["body"] == "Alice and Bob wrote this."
-        assert rows[0]["body"].find("as Alice or Bob") >= 0
+        assert result[1]["body"] == "Alice and Bob wrote {{practice_alice}}."
+        assert "{{practice_alice}}" in rows[0]["body"]
         assert alice.patch("/api/profile", json={"display_name": ""}).status_code == 200
         local_name = practice("alice")[0].split("@", 1)[0]
         assert f"as {local_name} or Kim" in client.get("/api/announcements").get_json()[0]["body"]
     finally:
         assert alice.patch("/api/profile", json={"display_name": old_alice}).status_code == 200
         assert bob.patch("/api/profile", json={"display_name": old_bob}).status_code == 200
+
+
+def test_announcement_migration_failure_is_retried(monkeypatch):
+    migrations = website.board.migrations
+    calls = []
+
+    def unavailable():
+        calls.append(True)
+        raise website.psycopg.OperationalError("database unavailable")
+
+    monkeypatch.setattr(migrations, "_announcements_ready", False)
+    monkeypatch.setattr(migrations.db, "as_owner", unavailable)
+    for _ in range(2):
+        with pytest.raises(website.psycopg.OperationalError):
+            migrations.ensure_announcement_schema()
+    assert len(calls) == 2 and not migrations._announcements_ready
 
 
 def test_board_needs_sign_in(client):

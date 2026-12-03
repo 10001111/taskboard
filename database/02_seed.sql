@@ -14,8 +14,8 @@ INSERT INTO auth.users (email, encrypted_password, raw_user_meta_data) VALUES
 ON CONFLICT (email) DO NOTHING;
 
 INSERT INTO public.announcements (title, body) VALUES
-    ('Welcome to Taskboard', 'A simple board for your tasks. Look around as Alice or Bob (the sign-in card shows their passwords), then make your own account.'),
-    ('Try Row Level Security', 'Sign in as Alice, then as Bob: each sees only their own lists. The database enforces it, not the website.');
+    ('Welcome to Taskboard', 'A simple board for your tasks. Look around as {{practice_alice}} or {{practice_bob}} (the sign-in card shows their passwords), then make your own account.'),
+    ('Try Row Level Security', 'Sign in as {{practice_alice}}, then as {{practice_bob}}: each sees only their own lists. The database enforces it, not the website.');
 
 -- Lists and tasks. The owner bypasses RLS, so here we name the user_id ourselves.
 INSERT INTO public.lists (user_id, name)

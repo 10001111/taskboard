@@ -9,8 +9,8 @@ together.
 ## Why it exists
 
 A task written down is a task your mind can let go of. Taskboard gives your tasks one place to live, shows at a
-glance what is waiting, what is moving and what is done, and keeps all of it private. It is also a practice website:
-it never asks for anything real, so you can explore freely.
+glance what is waiting, what is moving and what is done, and keeps your own lists private. The shared practice
+accounts let you explore the website; do not put sensitive personal information in them.
 
 ## How to use it
 
@@ -53,8 +53,8 @@ it never asks for anything real, so you can explore freely.
 9. **Dark mode** is one click away in the top bar. **Delete** always takes two clicks, so nothing goes by accident.
 
 The **Announcements** card is news for everyone, signed in or not. The sample announcements use the current
-practice-account profile names; custom announcements are left as written. Public things stay public; your lists
-never are.
+practice-account profile names; open pages refresh them every 30 seconds and when returning to the tab. Custom
+announcements are left as written. Public things stay public; your lists never are.
 
 ## How it keeps your lists private
 
@@ -130,6 +130,7 @@ example-website/
 │   ├── 08_chat_presence.sql  ← room-scoped visitor presence
 │   ├── 10_chat_name_suffixes.sql ← unique chat name suffixes
 │   ├── 11_member_chat.sql   ← shared members' room and room isolation
+│   ├── 12_announcement_names.sql ← convert the original sample announcements to name templates
 │   └── move_to_online.ps1    ← copies this computer's data to an empty online database
 ├── tests/test_api.py         ← automatic checks of the API and of the privacy rules
 └── docs/
@@ -225,7 +226,8 @@ Existing databases receive the chat updates automatically when a signed-in accou
 applies the registered SQL files transactionally and records them in `public.taskboard_migrations`; the database
 owner must have permission to change the chat tables. For a new database, still run the setup files above first.
 New chat migrations must be added to `CHAT_MIGRATIONS` in `backend/migrations.py` and be safe to run on existing
-data; never edit a migration that has already been published.
+data; never edit a migration that has already been published. The announcement template migration is applied
+automatically when announcements are first requested and only changes the original, unedited samples.
 
 ## Safety
 

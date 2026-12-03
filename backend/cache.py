@@ -7,7 +7,7 @@ quietly does nothing, so the website works the same, just without the cache.
 Why it's here: it shows, in a few lines, what a cache is for (answering repeated questions without asking the
 database again). With Redis on, you'll find two keys in it:
   taskboard:visits         a counter (a string), no expiry
-  taskboard:announcements  JSON text, with a TTL of 60 seconds
+  taskboard:announcements:v2  JSON text, with a TTL of 60 seconds
 """
 import json
 

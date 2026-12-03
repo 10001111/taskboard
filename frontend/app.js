@@ -169,14 +169,27 @@ $("theme").addEventListener("click", () => {
 
 // --- announcements (public) -------------------------------------------------------------------
 
+let latestNewsRequest = 0;
+
 async function loadNews() {
-  const list = $("news");
-  const items = await api("GET", "/api/announcements");
-  list.replaceChildren();
-  for (const item of items) {
-    list.append(el("li", {}, el("strong", { text: item.title }), " – ", item.body));
+  const request = ++latestNewsRequest;
+  try {
+    const items = await api("GET", "/api/announcements");
+    if (request !== latestNewsRequest) return;
+    $("news").replaceChildren(...items.map(item => el("li", {}, el("strong", { text: item.title }), " – ", item.body)));
+    $("news-status").textContent = "";
+  } catch (error) {
+    if (request === latestNewsRequest) $("news-status").textContent = `Announcements could not refresh: ${error.message}`;
+    throw error;
   }
 }
+
+function refreshNews() {
+  loadNews().catch(error => console.error("Could not refresh announcements:", error));
+}
+
+setInterval(refreshNews, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshNews(); });
 
 // --- signing in and out ------------------------------------------------------------------------
 
