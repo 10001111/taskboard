@@ -1221,8 +1221,8 @@ $("newpass-form").addEventListener("submit", async (event) => {
 async function start() {
   try {
     const health = await api("GET", "/api/health");
-    $("health").textContent =
-      `Connected: every change is saved the moment you make it (PostgreSQL ${health.server_version})`;
+    const database = health.provider === "Neon" ? "Neon PostgreSQL" : "PostgreSQL";
+    $("health").textContent = `Connected to ${database}: version ${health.server_version}.`;
     $("health-dot").className = "dot ok";
     $("tools").hidden = Boolean(health.online);  // the slow query is off on the public site
     if (health.redis) {

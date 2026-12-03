@@ -77,7 +77,7 @@ answer is wrong, look in `board.py`. When the database refuses something, look a
 
 | Method and path | Who | What it does |
 |---|---|---|
-| `GET /api/health` | anyone | Is the database reachable? Which database and PostgreSQL version? |
+| `GET /api/health` | anyone | Is the database reachable? Which database, PostgreSQL version and known provider? |
 | `GET /api/announcements` | anyone | The announcements, read as the role `anon` |
 | `POST /api/signup` · `POST /api/signin` · `POST /api/signout` | anyone | Accounts |
 | `GET /api/me` | anyone | Who is signed in (or nobody) |

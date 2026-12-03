@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -67,6 +68,28 @@ def sign_in_as(client, name: str) -> str:
 def test_health(client):
     answer = client.get("/api/health").get_json()
     assert answer["ok"] is True
+
+
+@pytest.mark.parametrize(("host", "provider"), [
+    ("ep-example.us-east-2.aws.neon.tech", "Neon"),
+    ("ep-example-pooler.us-east-2.aws.neon.tech", "Neon"),
+    ("localhost", None),
+    ("neon.tech.example.com", None),
+])
+def test_health_identifies_actual_database_provider(client, monkeypatch, host, provider):
+    row = {"database": "test", "server_version": "18.7"}
+    conn = SimpleNamespace(info=SimpleNamespace(host=host),
+                           execute=lambda _query: SimpleNamespace(fetchone=lambda: row))
+
+    @contextmanager
+    def fake_connection():
+        yield conn
+
+    monkeypatch.setattr(website.db, "as_owner", fake_connection)
+    result = client.get("/api/health").get_json()
+    assert result["provider"] == provider
+    assert result["server_version"] == "18.7"
+    assert host not in str(result)
 
 
 def test_favicon_ico_is_the_site_icon(client):

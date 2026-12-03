@@ -72,8 +72,11 @@ def slow_query(seconds: int) -> dict:
 
 
 def ping() -> dict:
-    """For the health check: which database, which server version."""
+    """For the health check: which database, server version, and known hosting provider."""
     with as_owner() as conn:
-        return conn.execute(
+        info = conn.execute(
             "SELECT current_database() AS database, current_setting('server_version') AS server_version"
         ).fetchone()
+        host = conn.info.host.lower().rstrip(".")
+        info["provider"] = "Neon" if host.endswith(".neon.tech") else None
+        return info
