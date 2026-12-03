@@ -10,7 +10,7 @@ for the copy, and never prints or saves it.
 
 What it does:
   1. Checks the online database is empty (it stops if Taskboard's tables are already there: nothing is overwritten).
-  2. Builds the tables there from this folder's SQL: 00_online_setup.sql, 01_schema.sql, 04, 05 and 06
+  2. Builds the tables there from this folder's SQL: 00_setup.sql, 01_schema.sql, 04, 05 and 06
      (not 02_seed.sql: the rows come from your computer instead).
   3. Copies the rows of auth.users, public.announcements, public.lists, public.tasks and public.profiles with
      pg_dump --data-only, so the accounts, passwords (as bcrypt hashes), lists, tasks, names and pictures all move.
@@ -77,7 +77,7 @@ if ([int]$existing -gt 0) { throw "The online database already has Taskboard tab
 Write-Host "1/4 The online database is empty (PostgreSQL $version)."
 
 # 2. The tables, from this folder's SQL
-foreach ($file in "00_online_setup.sql", "01_schema.sql", "04_kanban_upgrade.sql", "05_profiles.sql", "06_avatar_presets.sql") {
+foreach ($file in "00_setup.sql", "01_schema.sql", "04_kanban_upgrade.sql", "05_profiles.sql", "06_avatar_presets.sql") {
     Invoke-Target @("-f", (Join-Path $site "database\$file"))
 }
 Write-Host "2/4 Tables built (00, 01, 04, 05, 06)."

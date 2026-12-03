@@ -4,7 +4,7 @@
 // <script>alert(1)</script> shows up as text instead of running. That's how the page avoids XSS.
 //
 // The board is drawn from one object, `state`. After every change the page asks the backend for the board
-// again (loadBoard), so what you see is always what the database holds, including changes made in PgVault.
+// again (loadBoard), so what you see is always what the database holds, including changes made in another tab.
 
 const $ = (id) => document.getElementById(id);
 
@@ -39,7 +39,7 @@ async function api(method, path, data) {
   }
   const response = await fetch(path, options);
   const answer = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(answer.error || `The backend answered ${response.status}.`);
+  if (!response.ok) throw new Error(answer.error || `The server couldn't do that (error ${response.status}). Please try again in a moment.`);
   return answer;
 }
 
@@ -205,7 +205,7 @@ $("account-form").addEventListener("submit", async (event) => {
     $("password").value = "";
     state.selectedId = null;
     showSignedIn(user);
-    say(action === "signup" ? "Account created. Look for it on PgVault's Authentication page." : "");
+    say(action === "signup" ? "Account created. Press + New list to make your first list." : "");
   } catch (error) {
     alertInCard(error.message);
   }
@@ -407,7 +407,7 @@ $("avatar-file").addEventListener("change", async () => {
     const blob = await shrinkPicture(file);
     const response = await fetch("/api/profile/avatar", { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: blob });
     const answer = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(answer.error || `The backend answered ${response.status}.`);
+    if (!response.ok) throw new Error(answer.error || `The server couldn't do that (error ${response.status}). Please try again in a moment.`);
     showWho(answer);
     sayProfile(`Picture saved (${Math.round(blob.size / 1024)} KB).`);
   } catch (error) {
@@ -732,11 +732,11 @@ $("slow").addEventListener("click", async () => {
   const button = $("slow");
   const result = $("slow-result");
   button.disabled = true;
-  result.textContent = "Running… look for it on PgVault's Server page now.";
+  result.textContent = "Running… the database is busy with this request for 20 seconds.";
   const started = Date.now();
   try {
     await api("POST", "/api/slow", { seconds: 20 });
-    result.textContent = "Finished after 20 seconds: nobody cancelled it.";
+    result.textContent = "Finished after 20 seconds: the page waited, and nothing was lost.";
   } catch (error) {
     const seconds = Math.round((Date.now() - started) / 1000);
     result.textContent = `Stopped after ${seconds} s: ${error.message}`;
@@ -751,16 +751,15 @@ async function start() {
   try {
     const health = await api("GET", "/api/health");
     $("health").textContent =
-      `Backend OK · database ${health.database} · PostgreSQL ${health.server_version}` +
-      (health.redis ? " · Redis on" : " · Redis off");
+      `Connected: every change is saved the moment you make it (PostgreSQL ${health.server_version})`;
     $("health-dot").className = "dot ok";
     $("tools").hidden = Boolean(health.online);  // the slow query is off on the public site
     if (health.redis) {
       const stats = await api("GET", "/api/stats");
-      $("visits").textContent = `Page visits counted in Redis (key taskboard:visits): ${stats.visits}`;
+      $("visits").textContent = `Visits so far: ${stats.visits}`;
     }
   } catch (error) {
-    $("health").textContent = `Backend problem: ${error.message}`;
+    $("health").textContent = `Can't reach the server right now: ${error.message} Reload the page to try again.`;
     $("health-dot").className = "dot bad";
   }
   try {

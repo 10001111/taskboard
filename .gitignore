@@ -5,6 +5,3 @@ __pycache__/
 .pytest_cache/
 .claude/
 *.log
-# Kept on the owner's computer only
-docs/pgvault-architecture-map.md
-docs/prompt-log.md

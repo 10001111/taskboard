@@ -1,41 +1,69 @@
-# Example website: Taskboard
+# Taskboard
 
-A small, beginner-friendly website with a **frontend**, a **backend** and a **PostgreSQL database**, made to be
-used **alongside PgVault**. You create its database with PgVault, run the website, and then watch and change the
-website's data from every PgVault page, from the Table Editor to API Keys.
+A simple to-do website: your tasks on a board, private to you. It is small on purpose: a **frontend**, a **backend**
+and a **PostgreSQL database**, written so that a beginner can read every file and see how a real website fits
+together.
 
-It has three goals:
+**Try it online:** https://taskboard-six-iota.vercel.app
 
-1. **Learn the architecture.** You see how a frontend, a backend and a database fit together
-   ([docs/architecture.md](docs/architecture.md)), and then the same ideas applied to PgVault itself
-   (`docs/pgvault-architecture-map.md`, kept on the owner's computer only, because PgVault's code is private).
-2. **Test PgVault by hand.** A step-by-step test specification walks through every PgVault feature, with what to do
-   in the website and what you should see ([docs/manual-test-spec.md](docs/manual-test-spec.md)).
-3. **Build confidence.** You get to know where everything is in PgVault and move around it quickly.
+## Why it exists
 
-## What the website does
+A task written down is a task your mind can let go of. Taskboard gives your tasks one place to live, shows at a
+glance what is waiting, what is moving and what is done, and keeps all of it private. It is also a practice website:
+it never asks for anything real, so you can explore freely.
 
-Taskboard is a to-do list with accounts:
+## How to use it
 
-- Anyone can read the **announcements**.
-- You can **sign up** or **sign in** (two practice users come with the sample data).
-- Signed in, you have your own **lists**, each shown as a **Kanban board** with three columns: To do, In progress
-  and Done. Drag a card to another column, or switch to the **List** view and tick it off.
-- Open a card to see its **description**, **priority** and **due date**. A countdown shows the time left, and turns
-  amber under a day and red when overdue. Moving the card to Done stops it.
-- A **dark mode** button, a progress bar for each list, and a two-click **Delete** so nothing goes by accident.
-- A **profile** for every account: click your name in the top bar to change your **picture**, your **name**, your
-  sign-in **email** and your **password** (the email and the password need your current password). The sign-in
-  page's practice-user hint always shows Alice's and Bob's current email and password, even after someone changes
-  them. (The database keeps only a scrambled hash, so for these two practice accounts the website saves a readable
-  copy whenever someone changes the password or signs in. Never give them a real password.)
-- **Drawn pictures:** eight drawings anyone can pick as their picture. Alice and Bob are shared practice accounts,
-  so their picture can only be a drawing: nobody can give them an offensive photo or a real person's face. A photo
-  you upload to your own account is seen only by you.
-- A **Testing tools** card holds a database query open for 20 seconds, so PgVault's Server, Logs and Locks views
-  have something of the website's to show (and cancel).
-- Each user sees **only their own** lists. The database enforces this with Row Level Security (RLS), the same
-  mechanism PgVault's Database, SQL Editor (Run as), Access and Advisors pages work with.
+1. **Sign in.** Two practice accounts come with the website, Alice and Bob; the sign-in card shows their current
+   email and password. Or press **Create account** and make your own in a few seconds. Trying is the fastest way
+   to understand.
+2. **Make a list.** Press **+ New list** and name it, for example Homework or Groceries. One list for each part of
+   your life keeps each one small enough to finish.
+3. **Add tasks.** Each task is a card in the **To do** column. Open a card to add a **description**, a
+   **priority** and a **due date**.
+4. **Move cards along.** Drag a card to **In progress** when you start and to **Done** when you finish. Or switch to
+   the **List** view and tick tasks off. Seeing progress is what keeps people going, so each list has a progress
+   bar.
+5. **Watch the countdown.** A card with a due date counts down: amber when less than a day is left, red when it's
+   overdue. Moving the card to Done stops the clock.
+6. **Make it yours.** Click your name in the top bar to change your **picture**, your **name**, your sign-in
+   **email** or your **password**. Changing the email or the password asks for your current password first, so
+   nobody who finds your device unlocked can lock you out.
+7. **Dark mode** is one click away in the top bar. **Delete** always takes two clicks, so nothing goes by accident.
+
+The **Announcements** card is news for everyone, signed in or not. Public things stay public; your lists never are.
+
+## How it keeps your lists private
+
+Each user sees **only their own** lists. This isn't a promise the website's code makes: the **database itself**
+enforces it, with a feature called Row Level Security (RLS). Every time the website asks for tasks, the database
+adds the rule "only this person's rows" by itself. A bug in the website can't show you someone else's list, because
+the database never hands it over.
+
+Passwords are never stored as you type them. The database keeps only a scrambled copy (a **bcrypt hash**) that can
+check a password but can't be turned back into it. What isn't kept can't be stolen.
+
+One exception, and it is deliberate: Alice and Bob are shared practice accounts. So that everyone can always use
+them, the website keeps a readable copy of *their* passwords to show on the sign-in card. Never give either of them
+a real password. For the same reason, their picture can only be one of the website's eight drawings: nobody can give
+a shared account an offensive photo or a real person's face. A photo you upload to your own account is seen only by
+you.
+
+## How it is built
+
+```
+Your browser  ──HTTP + JSON──▶  Backend (Python + Flask)  ──SQL──▶  PostgreSQL
+ (frontend/)                     (backend/)                          (database/)
+```
+
+| Layer | What it does | What it never does |
+|---|---|---|
+| **Frontend** (`frontend/`) | Shows the board and reacts to clicks | Talks to the database, or holds secrets: anyone can read its code |
+| **Backend** (`backend/`) | Checks who you are and what is allowed, then asks the database | Trusts what the browser sends without checking it |
+| **Database** (`database/`) | Stores everything, and refuses rows you may not see | Hands out anyone's password |
+
+Each layer protects you even if the one above it makes a mistake. [docs/architecture.md](docs/architecture.md)
+explains every part for beginners, with diagrams.
 
 ## Folder map
 
@@ -51,85 +79,82 @@ example-website/
 │   ├── styles.css            ← how it looks
 │   ├── app.js                ← what it does: calls the backend's /api/... with fetch()
 │   └── avatars/              ← the eight drawn pictures (SVG)
-├── backend/                  ← what runs on your computer: Python + Flask
+├── backend/                  ← what runs on the server: Python + Flask
 │   ├── app.py                ← web layer: routes (URLs) → JSON answers; serves the frontend
-│   ├── auth.py               ← sign up / sign in against auth.users (the table PgVault's Authentication page shows)
+│   ├── auth.py               ← sign up / sign in against auth.users (the table of accounts)
 │   ├── board.py              ← service layer: lists, tasks, announcements
 │   ├── profiles.py           ← service layer: your picture, name, email and password; the practice-user hint
 │   ├── db.py                 ← data layer: the only file that connects to PostgreSQL
 │   ├── cache.py              ← optional Redis (a visit counter and a 60-second cache)
 │   └── config.py             ← reads .env
-├── database/                 ← SQL you run in PgVault's SQL Editor
-│   ├── 00_online_setup.sql   ← ONLINE databases only: what PgVault's Setup does, for hosts with no superuser
-│   ├── 01_schema.sql         ← tables, grants and RLS policies
+├── database/                 ← SQL you run once, in order, to build the database
+│   ├── 00_setup.sql          ← the groundwork: roles, the accounts table, password hashing
+│   ├── 01_schema.sql         ← tables, grants and the privacy rules (RLS policies)
 │   ├── 02_seed.sql           ← sample data: Alice, Bob, their lists and tasks
-│   ├── 03_practice_queries.sql ← queries to try with "Run as"
-│   ├── 04_kanban_upgrade.sql ← the board's columns (status, position, description, due_at) and a trigger
-│   ├── 05_profiles.sql       ← public.profiles (name, picture) with RLS; marks the practice accounts
-│   ├── 06_avatar_presets.sql ← the drawn pictures (profiles.avatar_preset)
+│   ├── 03_practice_queries.sql ← see RLS at work for yourself
+│   ├── 04_kanban_upgrade.sql ← the board's columns (status, position, description, due date) and a trigger
+│   ├── 05_profiles.sql       ← names and pictures, private to each account
+│   ├── 06_avatar_presets.sql ← the drawn pictures
 │   └── move_to_online.ps1    ← copies this computer's data to an empty online database
-├── tests/test_api.py         ← automatic checks of the API and of RLS
+├── tests/test_api.py         ← automatic checks of the API and of the privacy rules
 └── docs/
-    ├── architecture.md           ← frontend, backend, database, explained for beginners
-    ├── pgvault-architecture-map.md ← PgVault's own architecture in the same terms (local only, git-ignored)
-    ├── prompt-log.md             ← the owner's prompts for this site, word for word (local only, git-ignored)
-    └── manual-test-spec.md       ← the hands-on test of every PgVault feature
+    └── architecture.md       ← frontend, backend, database, explained for beginners
 ```
 
-## Before you start
+## Run it on your computer (about 15 minutes)
 
-- **PgVault 1.4.0 or later.** Older copies (such as 1.1.0) have no Redis pages, no Redis advisors and no MCP Redis
-  tools. Install the latest setup first: it upgrades in place and keeps your settings. The test specification is
-  written for 1.4.0.
-- **PostgreSQL 16 or later** on this computer (you have PostgreSQL 18 on port 5432), and the password of a
-  **superuser** (normally `postgres`). PgVault asks for it once for **Setup**, and doesn't save it.
-- **Python 3.12 or later** (you have 3.13 at `C:\Python313\python.exe`).
+You need **PostgreSQL 16 or later** (with `psql`, which comes with it) and **Python 3.12 or later**.
 
-## Quick start (about 15 minutes)
+1. **Make a database and its owner.** In `psql`, signed in as a superuser (normally `postgres`):
 
-The full version, with what you should see at each step, is part 1 of
-[docs/manual-test-spec.md](docs/manual-test-spec.md).
+   ```sql
+   CREATE ROLE taskboard_owner LOGIN CREATEROLE PASSWORD 'choose-a-password';
+   CREATE DATABASE taskboard OWNER taskboard_owner;
+   ```
 
-1. **Make the database in PgVault.** Projects → **Add project**: Name `taskboard`, Main database: type
-   `taskboard` (a new name, so PgVault creates it), Folder: this `example-website` folder. Then **Open project**.
-2. **Run Setup.** On the Database page (or Authentication, or Storage) a banner offers **Set up…** (set up auth and
-   storage). Enter the superuser password. This creates `auth.users`, `auth.uid()` and the roles `anon`,
-   `authenticated`, `service_role`.
-3. **Create the tables.** SQL Editor → open `database/01_schema.sql`, paste it, **Run**. Then the same for
-   `database/02_seed.sql`, then `database/04_kanban_upgrade.sql`, `database/05_profiles.sql` and
-   `database/06_avatar_presets.sql`. (Set up before these existed? Run only the ones you haven't, then restart the website. Each is safe to run twice.)
-4. **Connect the website.** Project Overview → **Copy .env line**. In this folder, copy `.env.example` to `.env`,
-   paste the line over the `DATABASE_URL=` line, and replace `YOUR_PASSWORD` with your database user's password.
-   Make a `SECRET_KEY`:
+   The website signs in as this owner, never as the superuser: give each program only the power it needs.
+2. **Build the tables.** In this folder, run the SQL files in order, as the owner (it asks for the password):
+
+   ```powershell
+   foreach ($f in "00_setup", "01_schema", "02_seed", "04_kanban_upgrade", "05_profiles", "06_avatar_presets") {
+       psql "postgresql://taskboard_owner@localhost:5432/taskboard" -v ON_ERROR_STOP=1 -f "database\$f.sql"
+   }
+   ```
+
+   Run `01` and `02` only once; the others are safe to run again. `03_practice_queries.sql` isn't part of the build: it is for you to
+   explore with afterwards.
+3. **Connect the website.** Copy `.env.example` to `.env`, put the owner's password in `DATABASE_URL`, and make a
+   `SECRET_KEY`:
 
    ```powershell
    python -c "import secrets; print(secrets.token_hex(32))"
    ```
 
-5. **Install and start the website** (in PowerShell, in this folder):
+4. **Install and start the website** (in PowerShell, in this folder):
 
    ```powershell
-   cd path\to\example-website
    python -m venv .venv                                       # once
    .\.venv\Scripts\python -m pip install -r requirements.txt   # once
    .\.venv\Scripts\python backend\app.py
    ```
 
-   If `.venv` is missing, make it first with `C:\Python313\python -m venv .venv`.
+5. **Open it:** <http://127.0.0.1:5000/>. Sign in as `alice@example.com` / `alice-practice`.
 
-6. **Open it:** <http://127.0.0.1:5000/>. Sign in as `alice@example.com` / `alice-practice`.
-
-7. **Optional: run the automatic checks** (with `.env` filled in):
+6. **Optional: run the automatic checks** (with `.env` filled in). They make and delete their own test accounts,
+   so point them at a practice database, not the online one:
 
    ```powershell
    .\.venv\Scripts\python -m pytest tests -v
    ```
 
+On your computer only, a **Testing tools** card keeps one database request busy for 20 seconds, so you can see the
+page wait patiently and explain what happened if the request is stopped early.
+
 ## Online (Vercel)
 
 The same code runs as a public website on Vercel, against a PostgreSQL database on the internet (Neon). Vercel
 calls `api/index.py`, which loads the same Flask app, on Python 3.12 (`.python-version`). Online mode is switched
-on with `TASKBOARD_ONLINE=1`:
+on with `TASKBOARD_ONLINE=1`, because a public website must assume some visitors mean harm:
 
 | On your computer | Online (`TASKBOARD_ONLINE=1`) |
 |---|---|
@@ -138,21 +163,19 @@ on with `TASKBOARD_ONLINE=1`:
 | Session cookie over plain HTTP | Session cookie over HTTPS only (`Secure`) |
 | Any number of accounts | At most 500 (`MAX_ACCOUNTS`), so the free database can't be filled up |
 
-Everywhere: Alice and Bob may only use drawn pictures, and every page is sent with headers that stop other sites
-from showing it in a frame (a look-alike can't wrap the real site) and only let this site's own scripts run.
+Everywhere: every page is sent with headers that stop other sites from showing it in a frame (a look-alike can't
+wrap the real site) and only let this site's own scripts run.
 
 Setting it up, once:
 
 1. **The database.** In Vercel, open the project → **Storage** → **Create Database** → **Neon** (free). Vercel adds
    `DATABASE_URL` and `DATABASE_URL_UNPOOLED` to the project by itself; the website uses the unpooled one.
-2. **The tables.** PgVault's Setup needs a superuser, which Neon doesn't give, so run
-   `database/00_online_setup.sql` first instead, as the owner (`neondb_owner`), then 01, 02, 04, 05 and 06.
-   You can do this from PgVault: add the Neon server (its host, `neondb_owner` and password from Neon's
-   **Connect** box), open the database, and use the SQL Editor as on your computer.
-   **Or move your computer's data there instead**: `.\database\move_to_online.ps1 -Target
-   "postgresql://neondb_owner@<host>/neondb"` builds the same tables (00, 01, 04, 05, 06) in an empty online
-   database and copies every account, list, task and profile. It asks for the online password itself, never saves
-   it, and only reads your computer's database.
+2. **The tables.** Run the same files as on your computer (`00`, `01`, `02`, `04`, `05`, `06`), as the owner
+   (`neondb_owner`), with the address from Neon's **Connect** box. `00_setup.sql` needs no superuser, which is
+   exactly what Neon doesn't give. **Or move your computer's data there instead**:
+   `.\database\move_to_online.ps1 -Target "postgresql://neondb_owner@<host>/neondb"` builds the same tables in an
+   empty online database and copies every account, list, task and profile. It asks for the online password itself,
+   never saves it, and only reads your computer's database.
 3. **The secret key.** Project → **Settings** → **Environment Variables**: `SECRET_KEY` = a long random value
    (`python -c "import secrets; print(secrets.token_hex(32))"`), and `TASKBOARD_ONLINE` = `1`. Then **Redeploy**.
 
@@ -163,17 +186,9 @@ Setting it up, once:
 - `.env` holds your database password, and `.gitignore` keeps it out of git. Never paste it into chat, issues or
   screenshots.
 - The practice passwords in `02_seed.sql` are for throw-away practice data only.
-- The backend connects as the database owner and switches to `anon`/`authenticated` for every website query. A
-  real production site would use a separate login role with fewer rights; [docs/architecture.md](docs/architecture.md)
-  explains why and how.
-
-## Verified
-
-Checked on 2026-12-02 against a throw-away PostgreSQL 18 server prepared exactly as PgVault's Setup does
-(`0001_supabase_core.sql`): the schema and seed load cleanly, the 9 API tests pass, the practice queries behave as
-their comments say, cancelling the slow query from another session and holding a row lock both behave as the
-test specification describes, and PgVault's own advisor checks report just the intended lesson (*Foreign key without an
-index* on `public.tasks`), plus the two Storage notes that Setup always produces.
+- The backend connects as the database owner and switches to `anon` (visitors) or `authenticated` (signed-in
+  users) for every website query, so the privacy rules always apply. A real production site would use a separate
+  login role with fewer rights; [docs/architecture.md](docs/architecture.md) explains why and how.
 
 ## Copyright and license
 

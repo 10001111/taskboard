@@ -10,9 +10,8 @@ Two ways in:
                      "authenticated" and says who the user is. Row Level Security DOES apply, so the
                      database itself decides which rows the user may see or change.
 
-as_role() does exactly what Supabase does, and what PgVault's SQL Editor does when you pick "Run as"
-(pgvault/db.py, run_sql_as): SET LOCAL ROLE plus request.jwt.claims. So whatever you see in PgVault with
-Run as "authenticated user" = Alice is what the website shows Alice.
+as_role() does exactly what Supabase does: SET LOCAL ROLE plus request.jwt.claims. So whatever a SQL session sees
+after those two statements, as "authenticated" with Alice's id, is exactly what the website shows Alice.
 
 A new connection per request keeps this simple to read. A real site would use a connection pool
 (psycopg_pool) so it doesn't pay for a new connection every time.
@@ -24,7 +23,7 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
-APP_NAME = "taskboard-example"  # shows up in PgVault: Logs -> Connections, and Server -> Activity
+APP_NAME = "taskboard-example"  # shows up as application_name in pg_stat_activity (the database's own list of connections)
 ROLES = ("anon", "authenticated")
 
 _database_url = ""
@@ -37,7 +36,7 @@ def init(database_url: str) -> None:
 
 def _connect() -> psycopg.Connection:
     # statement_timeout: no query from the website may run longer than 30 seconds. If a query waits on a lock
-    # you are holding in PgVault's SQL Editor (the Locks test), it gives up after 30 s instead of hanging.
+    # someone else is holding (for example an open transaction in a SQL tool), it gives up after 30 s instead of hanging.
     return psycopg.connect(_database_url, row_factory=dict_row, connect_timeout=5, application_name=APP_NAME,
                            options="-c statement_timeout=30s")
 
@@ -66,7 +65,7 @@ def as_role(role: str, user_id: str | None = None):
 
 
 def slow_query(seconds: int) -> dict:
-    """A testing aid: a query that just waits, so it can be seen (and cancelled) on PgVault's Server page."""
+    """A testing aid: a query that just waits, so it can be seen (and cancelled) in pg_stat_activity."""
     with as_role("anon") as conn:
         conn.execute("SELECT pg_sleep(%s)", [seconds])
         return {"slept": seconds}

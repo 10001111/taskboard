@@ -6,7 +6,7 @@
   <meta name="author" content="10001111">
   <meta name="copyright" content="Copyright (c) 2026 10001111. All rights reserved.">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Taskboard – a practice website for PgVault</title>
+  <title>Taskboard – your tasks on a simple board</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
 </head>
@@ -57,14 +57,18 @@
     <!-- Signed out: a short welcome and the sign-in card, side by side. -->
     <section id="welcome" class="welcome" aria-labelledby="welcome-title">
       <div class="welcome-text">
-        <p class="eyebrow">A practice website for PgVault</p>
-        <h1 id="welcome-title">Your tasks, on a board you can watch from PgVault.</h1>
-        <p class="lead">Drag cards from To do to Done, give them a due date and watch the countdown.
-          Every card is a row in PostgreSQL, so you can see each change on PgVault's pages as it happens.</p>
+        <p class="eyebrow">A simple to-do board</p>
+        <h1 id="welcome-title">Your tasks, on a board you can see at a glance.</h1>
+        <p class="lead">A task written down is a task your mind can let go of. Make a list for anything, such as
+          homework, shopping or a project. Each task is a card: drag it from To do to In progress to Done, give it a
+          due date, and let the countdown remind you so you don't have to.</p>
         <ul class="ticks">
-          <li>Row Level Security keeps each person to their own lists.</li>
-          <li>A trigger keeps the old <code>done</code> column in step with the board.</li>
-          <li>Open PgVault's Table Editor next to this window and change a card there.</li>
+          <li><strong>Private:</strong> your lists are yours alone. The database itself hides them from everyone else,
+            so privacy doesn't depend on anyone remembering to be careful.</li>
+          <li><strong>Two views:</strong> a board with three columns shows where things stand; a plain list you tick
+            off shows what's left.</li>
+          <li><strong>Try it first:</strong> sign in as a practice user below, or make your own account in a few
+            seconds. The best way to understand a tool is to use it.</li>
         </ul>
       </div>
       <section id="account" class="card signin" aria-labelledby="account-title">
@@ -150,10 +154,10 @@
           <div class="row"><button type="submit" class="btn-primary">Change password</button></div>
         </form>
       </div>
-      <p class="db-note">Name and picture: public.profiles (display_name, avatar as bytea), your row only (RLS).
-        Email and password: auth.users, changed by the backend's owner connection after it checks your current
-        password. The new password is stored only as a bcrypt hash. PgVault's Authentication page shows the new email
-        at once, and its Test sign-in works with the new password.</p>
+      <p class="db-note">Your name and picture are seen only by you. To change your email or password, the website
+        first asks for your current password, so nobody who finds your device unlocked can lock you out. Passwords
+        are never stored as you type them: the database keeps only a scrambled copy (a bcrypt hash) that can check
+        a password but can't be turned back into it. What isn't kept can't be stolen.</p>
     </section>
 
     <!-- Signed in: the board. -->
@@ -183,8 +187,9 @@
           </div>
         </div>
         <div class="list-actions">
-          <p class="muted small hint">Only your rows come back: Row Level Security in the database filters them.
-            Change a task in PgVault's Table Editor, then press Refresh.</p>
+          <p class="muted small hint">Only you can see this list: the database checks every request and returns your
+            tasks only. Using Taskboard in another tab or on another device? Press Refresh to see the latest; the page
+            always shows what is saved, not what it remembers.</p>
           <button type="button" id="delete-list" class="btn-danger">Delete list</button>
         </div>
       </div>
@@ -209,15 +214,16 @@
     <div class="extras">
       <section class="card" aria-labelledby="news-title">
         <h2 id="news-title">Announcements</h2>
-        <p class="muted small">Anyone can read these. The backend reads them as the role <code>anon</code>.</p>
+        <p class="muted small">News for everyone, signed in or not. Public things stay public; your lists never are.</p>
         <ul id="news" class="news"></ul>
       </section>
 
       <section id="tools" class="card" aria-labelledby="tools-title">
         <h2 id="tools-title">Testing tools</h2>
-        <p class="muted small">For PgVault's Server page (Activity tab) and Logs page (Connections tab): this holds one
-          database query open, as the role <code>anon</code>, under the application name
-          <code>taskboard-example</code>. Cancel it from PgVault and watch what this page says.</p>
+        <p class="muted small">Only on your own computer. A good website is honest when things are slow. This keeps
+          one database request busy for 20 seconds (connection name <code>taskboard-example</code>) so you can see
+          the page wait patiently. If the request is stopped early, for example by the 30-second time limit or by a
+          database administrator, this card tells you why instead of failing silently.</p>
         <div class="row">
           <button type="button" id="slow" class="btn">Run a slow query (20 seconds)</button>
           <span id="slow-result" class="muted small" role="status"></span>
@@ -228,9 +234,9 @@
 
   <footer class="footer">
     <div class="footer-inner">
-      <span class="health"><span id="health-dot" class="dot" aria-hidden="true"></span><span id="health">Checking the backend…</span></span>
+      <span class="health"><span id="health-dot" class="dot" aria-hidden="true"></span><span id="health">Checking the connection…</span></span>
       <span id="visits" class="muted"></span>
-      <span class="muted">&copy; 2026 10001111. All rights reserved. A practice website for PgVault, not a real
+      <span class="muted">&copy; 2026 10001111. All rights reserved. A practice to-do website, not a real
         service: never enter real personal details here.</span>
     </div>
   </footer>

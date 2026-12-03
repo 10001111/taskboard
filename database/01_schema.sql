@@ -1,9 +1,9 @@
 -- Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy.
 -- Taskboard example: the database schema.
 --
--- Run this in PgVault's SQL Editor, signed in as the database's owner, AFTER PgVault's Setup
--- (Database page -> Set up auth and storage). Setup creates what this file relies on:
---   * the roles anon, authenticated and service_role
+-- Run it in any SQL tool (psql, for example), signed in as the database's owner, AFTER 00_setup.sql, which creates what this
+-- file relies on:
+--   * the roles anon and authenticated
 --   * auth.users (the sign-in table) and auth.uid() (the id of the signed-in user)
 --   * the pgcrypto extension in the "extensions" schema (used to hash passwords)
 --
@@ -41,23 +41,24 @@ CREATE TABLE public.tasks (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX tasks_user_id_idx ON public.tasks (user_id);
--- LESSON ON PURPOSE: there is no index on tasks.list_id. PgVault's Advisors page will report
--- "Foreign key without an index" for public.tasks. docs/testing-with-pgvault.md shows how to fix it.
+-- There is no index on tasks.list_id yet. With a few hundred tasks nobody notices; with many thousands,
+-- finding one list's tasks means reading them all. When that day comes, one line fixes it:
+--   CREATE INDEX tasks_list_id_idx ON public.tasks (list_id);
 
 -- 4. Who may touch which table (grants) --------------------------------------------------------
 -- Grants say which TABLES a role may use. Row Level Security (below) says which ROWS.
 
 GRANT SELECT ON public.announcements TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.lists, public.tasks TO authenticated;
--- Setup's Supabase-style defaults also give anon rights on new tables; visitors who aren't signed in
--- have no business with lists or tasks, so take those away.
+-- Some setups (Supabase's among them) give anon rights on every new table by default. Visitors who aren't
+-- signed in have no business with lists or tasks, so take those away: give only what is needed.
 REVOKE ALL ON public.lists, public.tasks FROM anon;
 
 -- 5. Row Level Security (RLS): which rows each role sees ---------------------------------------
--- The table owner (you, in PgVault's Table Editor) bypasses RLS. The website runs its queries as
+-- The table owner (you, in a SQL tool) bypasses RLS. The website runs its queries as
 -- "anon" or "authenticated", so these policies decide what the website can see and change.
 -- (select auth.uid()) is wrapped in a sub-select so PostgreSQL works it out once per query, not once
--- per row; Advisors warns about the unwrapped form ("Policy re-evaluates auth functions").
+-- per row: the unwrapped form asks the same question again for every row it looks at.
 
 ALTER TABLE public.announcements ENABLE ROW LEVEL SECURITY;
 CREATE POLICY announcements_read ON public.announcements

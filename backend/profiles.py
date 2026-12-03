@@ -60,7 +60,7 @@ def _remember_practice_password(conn, user_id: str, password: str) -> None:
 
 
 def remember_practice_password(user_id: str, password: str) -> None:
-    """Called after a successful sign-in, so a password set elsewhere (PgVault's Reset password) shows up too."""
+    """Called after a successful sign-in, so a password set elsewhere (for example by an administrator) shows up too."""
     with db.as_owner() as conn:
         _remember_practice_password(conn, user_id, password)
 
@@ -183,7 +183,7 @@ MAX_PASSWORD_BYTES = 72  # bcrypt ignores anything longer, so a longer password 
 
 def change_password(user_id: str, current, new, again=None) -> None:
     """Change the password in auth.users, after checking the current one. PostgreSQL hashes the new one with bcrypt
-    (extensions.crypt + gen_salt('bf')), exactly as sign-up and PgVault's Authentication page do."""
+    (extensions.crypt + gen_salt('bf')), exactly as sign-up does."""
     if not all(isinstance(x, str) for x in (current, new)) or (again is not None and not isinstance(again, str)):
         raise auth.AuthError("Enter your current password and the new one.")
     if again is not None and new != again:
@@ -214,7 +214,7 @@ def practice_users() -> list[dict]:
 
     The password shown is the one that works NOW: the saved copy from the last change or sign-in on the website
     (see _remember_practice_password), else the seed's. PostgreSQL checks each against the stored hash. If neither
-    works (Reset password in PgVault, and nobody has signed in with the new one yet), "password" is None.
+    works (an administrator reset it, and nobody has signed in with the new one yet), "password" is None.
     """
     with db.as_owner() as conn:
         rows = conn.execute(

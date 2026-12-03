@@ -1,7 +1,7 @@
 # How Taskboard is built: frontend, backend and database
 
 This page explains the website's architecture for someone new to it. Read it with the code open: every idea points
-at a file.
+at a file, because an idea you can find in the code is an idea you can trust.
 
 ## The big picture: three layers
 
@@ -14,13 +14,10 @@ flowchart LR
         BE["Backend (Python + Flask)<br/>backend/app.py → auth.py / board.py → db.py"]
         PG[("PostgreSQL<br/>database: taskboard")]
         RD[("Redis (optional)")]
-        PV["PgVault<br/>(desktop app)"]
     end
     FE -- "HTTP + JSON<br/>fetch('/api/board')" --> BE
     BE -- "SQL over a<br/>PostgreSQL connection" --> PG
     BE -. "cache, counter" .-> RD
-    PV -- "its own connections:<br/>Table Editor, SQL Editor, …" --> PG
-    PV -. "Redis page" .-> RD
 ```
 
 | Layer | Where it runs | What it is responsible for | What it must never do |
@@ -29,8 +26,9 @@ flowchart LR
 | **Backend** | On a computer you control | Checking who you are, deciding what is allowed, talking to the database | Trust what the browser sends without checking it |
 | **Database** | PostgreSQL | Storing data safely, and (with RLS) refusing rows a user may not see | Hand out the owner's password |
 
-PgVault sits **beside** the website, not inside it. It is a second client of the same database, so whatever the
-website writes, PgVault can show, and whatever you change in PgVault, the website shows after a refresh.
+Each layer trusts the one below it a little less than it trusts itself: the frontend can be changed by anyone, so
+the backend checks everything it sends, and the backend can have bugs, so the database refuses rows a user may not
+see. Safety comes from layers that don't depend on each other being perfect.
 
 ## The frontend (`frontend/`)
 
@@ -44,7 +42,7 @@ Two habits are worth copying:
 1. **Text goes on the page with `textContent`, never `innerHTML`.** A task called `<script>…</script>` is shown as
    text instead of running. This prevents cross-site scripting (XSS).
 2. **After every change, reload from the server** (`act()` then `loadBoard()`). The page then always shows what the
-   database really holds, which is what lets you test it against PgVault.
+   database really holds, even when something changed it from another tab or device.
 
 ## The backend (`backend/`): three small layers of its own
 
@@ -84,14 +82,14 @@ answer is wrong, look in `board.py`. When the database refuses something, look a
 | `GET /api/board` | signed in | Your lists, each with its tasks |
 | `POST /api/lists` · `DELETE /api/lists/<id>` | signed in | Add or delete a list |
 | `POST /api/tasks` · `PATCH /api/tasks/<id>` · `DELETE /api/tasks/<id>` | signed in | Add a task; change it (send only what changes: `status`, `done`, `title`, `priority`, `description`, `due_at`); delete it |
-| `GET /api/practice-users` | anyone | The practice accounts' current emails and passwords, for the sign-in page's hint. A password is `null` when the website doesn't know a working one (after PgVault's Reset password, until someone signs in with the new one) |
+| `GET /api/practice-users` | anyone | The practice accounts' current emails and passwords, for the sign-in page's hint. A password is `null` when the website doesn't know a working one (after an administrator resets it, until someone signs in with the new one) |
 | `GET /api/profile` · `PATCH /api/profile` | signed in | Your profile; change your name (`display_name`) |
 | `POST /api/profile/email` | signed in | Change your sign-in email: `{"email", "password"}` (your current password) |
 | `POST /api/profile/password` | signed in | Change your password: `{"current_password", "new_password", "new_password_again"}`. The new one must be 8 characters to 72 bytes and differ from the current one |
 | `PUT /api/profile/avatar-preset` | signed in | Use one of the drawn pictures: `{"preset": "fox"}` (fox, owl, cat, whale, robot, cactus, planet, rocket). For Alice and Bob it's the only kind of picture; an upload answers 403 |
 | `GET` · `PUT` · `DELETE /api/profile/avatar` | signed in | Your picture: get it, replace it (the body is the image, PNG, JPEG or WebP, at most 512 KB; its first bytes must match its type), remove it |
 | `GET /api/stats` | anyone | The visit count (only with Redis) |
-| `POST /api/slow` | anyone | Testing aid: holds one query open for up to 25 seconds, so PgVault's Server and Logs pages can see and cancel it |
+| `POST /api/slow` | anyone | Testing aid: holds one query open for up to 25 seconds, to show how the page behaves when the database is slow (off on the public site) |
 
 ## The database (`database/`): where the real security lives
 
@@ -106,7 +104,7 @@ erDiagram
     AUTH_USERS {
         uuid id PK
         text email
-        text encrypted_password "bcrypt hash; PgVault treats it as secret"
+        text encrypted_password "bcrypt hash, never the password itself"
         timestamptz banned_until
     }
     LISTS {
@@ -116,7 +114,7 @@ erDiagram
     }
     TASKS {
         bigint id PK
-        bigint list_id FK "no index on purpose (an Advisors lesson)"
+        bigint list_id FK "no index yet (see 01_schema.sql)"
         uuid user_id FK "DEFAULT auth.uid()"
         text title
         boolean done "kept in step with status by a trigger"
@@ -142,12 +140,12 @@ erDiagram
 The columns `status`, `position`, `description` and `due_at` come from `database/04_kanban_upgrade.sql`, a
 **migration**: a change to a table that already holds data. The same file adds a **trigger**, a function the
 database runs by itself before a task is saved: moving a card to Done sets `done = true`, and ticking `done`
-(in the website's List view, or in PgVault's Table Editor) moves the card to Done. The trigger runs as whoever
+(in the website's List view, or by hand in a SQL tool) moves the card to Done. The trigger runs as whoever
 made the change, so Row Level Security still applies.
 
-`auth.users` is not created by this website: **PgVault's Setup** creates it, with the roles `anon`,
-`authenticated` and `service_role`, and the function `auth.uid()`. This is the same layout Supabase uses, which
-is why the website and PgVault's Authentication page share users.
+`auth.users`, the roles `anon` and `authenticated`, and the function `auth.uid()` come from
+`database/00_setup.sql`, the first file you run. This is the same layout Supabase uses, so the ideas you learn here
+carry over to Supabase projects unchanged.
 
 ### Grants and Row Level Security, in one sentence each
 
@@ -168,9 +166,8 @@ COMMIT;                                                          -- the role and
 ```
 
 `auth.uid()` reads `sub` from `request.jwt.claims`, so the policy `user_id = (select auth.uid())` keeps Alice to
-her own rows. PgVault's **SQL Editor → Run as → authenticated user → Alice** runs exactly these statements (see
-`pgvault/db.py`, `run_sql_as`). That's why you can check in PgVault what the website will show before you click
-anything in it.
+her own rows. You can run the same statements yourself in any SQL tool (`database/03_practice_queries.sql` shows
+how) and see exactly what the website will show Alice, before you click anything in it.
 
 ```mermaid
 sequenceDiagram
@@ -211,8 +208,8 @@ password change also saves the password in plain text as `raw_user_meta_data.pra
 again when the seed's password is back). The sign-in page shows that copy, but only after PostgreSQL confirms it
 still matches the hash. Every other account's password exists only as the hash.
 
-PgVault's Authentication page uses the same `extensions.crypt(..., gen_salt('bf'))`, so users added there can sign
-in to the website, and the page's **Ban** button (which sets `banned_until`) locks a user out of the website.
+Any tool that hashes with the same `extensions.crypt(..., gen_salt('bf'))` can add users who sign in here, and
+setting `banned_until` to a future time locks a user out of the website until then.
 
 ## Online: the same code on Vercel
 
@@ -221,8 +218,8 @@ in to the website, and the page's **Ban** button (which sets `banned_until`) loc
 your computer. Each request may start a fresh copy of the function, which is why nothing lives in memory between
 requests: who is signed in is in the signed cookie, everything else is in PostgreSQL.
 
-The database is Neon. PgVault's Setup can't run there (it needs a superuser), so `database/00_online_setup.sql`
-makes the same roles, `auth.users`, `auth.uid()` and pgcrypto as the database owner. With `TASKBOARD_ONLINE=1`
+The database is Neon. Neon gives no superuser, which is why `database/00_setup.sql` needs only the database owner
+to make the roles, `auth.users`, `auth.uid()` and pgcrypto: the same file works on your computer and online. With `TASKBOARD_ONLINE=1`
 the backend locks Alice's and Bob's name, email and password (anyone can sign in to them), turns the slow query
 off, sends the session cookie over HTTPS only and stops new accounts at `MAX_ACCOUNTS` (500). Every response,
 online or not, carries `X-Frame-Options: DENY` and a Content-Security-Policy (`frame-ancestors 'none'`,
@@ -238,12 +235,12 @@ This example favours code you can read in one sitting. Before putting something 
 | A new connection per request, each with a 30-second `statement_timeout` | A connection pool (`psycopg_pool`) |
 | Flask's development server on 127.0.0.1 | A production server (waitress, gunicorn) behind HTTPS |
 | A signed cookie with the user id | The same, plus expiry, CSRF tokens and rate limits on sign-in |
-| Hand-run SQL files | Migrations (Alembic, or numbered files a tool applies), and backups before each one, as PgVault's Backups page does |
+| Hand-run SQL files | Migrations (Alembic, or numbered files a tool applies), and a backup before each one |
 
 ## Where to go next
 
-- [manual-test-spec.md](manual-test-spec.md): test every PgVault feature against this website.
-- `pgvault-architecture-map.md` (on the owner's computer only): the same layers, found inside PgVault itself.
+- [../README.md](../README.md): how to use the website, and how to run it on your computer.
+- `database/03_practice_queries.sql`: watch Row Level Security keep each person to their own rows.
 
 ---
 

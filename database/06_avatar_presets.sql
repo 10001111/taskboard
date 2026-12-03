@@ -1,7 +1,7 @@
 -- Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy.
 -- Taskboard example: drawn pictures (presets) for profiles.
 --
--- Run this in PgVault's SQL Editor as the database's owner, AFTER 05_profiles.sql. Running it twice changes nothing.
+-- Run it in any SQL tool as the database's owner, AFTER 05_profiles.sql. Running it twice changes nothing.
 --
 -- Alice and Bob are shared practice accounts: anyone who reads the sign-in page can use them. So their picture can
 -- only be one of the website's own drawings (frontend/avatars/<name>.svg), never an uploaded photo: nobody can

@@ -4,8 +4,8 @@
 Off unless REDIS_URL is set in .env (and the redis package is installed). Without it, every function here
 quietly does nothing, so the website works the same, just without the cache.
 
-Why it's here: PgVault can link a Redis on this computer to a project and browse its keys (the Redis page).
-With Redis on, you'll find two keys to look at there:
+Why it's here: it shows, in a few lines, what a cache is for (answering repeated questions without asking the
+database again). With Redis on, you'll find two keys in it:
   taskboard:visits         a counter (a string), no expiry
   taskboard:announcements  JSON text, with a TTL of 60 seconds
 """

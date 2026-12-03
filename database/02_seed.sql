@@ -1,12 +1,12 @@
 -- Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy.
--- Taskboard example: sample data. Run once, after 01_schema.sql, in PgVault's SQL Editor as the owner.
+-- Taskboard example: sample data. Run once, after 01_schema.sql, in any SQL tool, as the owner.
 --
 -- Two practice users. Their passwords are written here on purpose, because this is throw-away practice
 -- data on your own computer. Never put real passwords in a file like this.
 --   alice@example.com  /  alice-practice
 --   bob@example.com    /  bob-practice
--- The passwords are hashed the same way PgVault's Authentication page does it (bcrypt via pgcrypto),
--- so PgVault's "Test sign-in" works for these users, and users you add in PgVault can sign in to the website.
+-- The passwords are hashed the same way sign-up does it (bcrypt via pgcrypto), so the website can't tell
+-- these two from accounts people make themselves.
 
 INSERT INTO auth.users (email, encrypted_password, raw_user_meta_data) VALUES
     ('alice@example.com', extensions.crypt('alice-practice', extensions.gen_salt('bf')), '{"name": "Alice"}'),
@@ -14,7 +14,7 @@ INSERT INTO auth.users (email, encrypted_password, raw_user_meta_data) VALUES
 ON CONFLICT (email) DO NOTHING;
 
 INSERT INTO public.announcements (title, body) VALUES
-    ('Welcome to Taskboard', 'A practice website for testing PgVault. Sign in as alice@example.com or bob@example.com.'),
+    ('Welcome to Taskboard', 'A simple board for your tasks. Look around as Alice or Bob (the sign-in card shows their passwords), then make your own account.'),
     ('Try Row Level Security', 'Sign in as Alice, then as Bob: each sees only their own lists. The database enforces it, not the website.');
 
 -- Lists and tasks. The owner bypasses RLS, so here we name the user_id ourselves.

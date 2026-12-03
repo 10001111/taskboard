@@ -330,7 +330,7 @@ def _hint_for(client, email):
 
 
 def _reset_outside_the_website(email, password):
-    """What PgVault's Reset password does: a new hash, and the website isn't told."""
+    """What an administrator's password reset does: a new hash, and the website isn't told."""
     with website.db.as_owner() as conn:
         conn.execute("UPDATE auth.users SET encrypted_password = extensions.crypt(%s, extensions.gen_salt('bf')) "
                      "WHERE email = %s", [password, email])

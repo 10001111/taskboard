@@ -71,10 +71,10 @@ def body() -> dict:
 
 @app.errorhandler(psycopg.errors.QueryCanceled)
 def query_cancelled(exc):
-    # Raised when PgVault's Server page cancels the query, or when the 30-second statement_timeout runs out.
+    # Raised when a database administrator cancels the query, or when the 30-second statement_timeout runs out.
     log.warning("query cancelled: %s", str(exc).splitlines()[0] if str(exc) else "")
-    return jsonify(error="The database cancelled the query: from PgVault's Server page, or after the "
-                         "30-second time limit (for example while a lock was held)."), 503
+    return jsonify(error="The database stopped this request: it took longer than the 30-second limit, or an "
+                         "administrator cancelled it. Nothing was half-saved; please try again."), 503
 
 
 @app.errorhandler(psycopg.errors.UndefinedColumn)
@@ -82,18 +82,18 @@ def database_not_upgraded(exc):
     # The board needs the columns that database/04_kanban_upgrade.sql adds (status, position, description, due_at).
     log.error("database not upgraded: %s", str(exc).splitlines()[0] if str(exc) else "")
     if "avatar_preset" in str(exc):
-        return jsonify(error="The database needs the drawn-pictures upgrade: run database/06_avatar_presets.sql in "
-                             "PgVault's SQL Editor (as the owner), then reload this page."), 500
-    return jsonify(error="The database needs the Kanban upgrade: run database/04_kanban_upgrade.sql in "
-                         "PgVault's SQL Editor (as the owner), then press Refresh."), 500
+        return jsonify(error="The website's database is missing an update (database/06_avatar_presets.sql). "
+                             "Please tell the site's owner; your data is safe in the meantime."), 500
+    return jsonify(error="The website's database is missing an update (database/04_kanban_upgrade.sql). "
+                         "Please tell the site's owner; your data is safe in the meantime."), 500
 
 
 @app.errorhandler(psycopg.errors.UndefinedTable)
 def profiles_missing(exc):
     # Profiles need the table that database/05_profiles.sql creates.
     log.error("table missing: %s", str(exc).splitlines()[0] if str(exc) else "")
-    return jsonify(error="The database needs the profiles upgrade: run database/05_profiles.sql in PgVault's "
-                         "SQL Editor (as the owner), then reload this page."), 500
+    return jsonify(error="The website's database is missing an update (database/05_profiles.sql). "
+                         "Please tell the site's owner; your data is safe in the meantime."), 500
 
 
 @app.errorhandler(psycopg.Error)
@@ -153,7 +153,8 @@ def announcements():
 
 @app.post("/api/slow")
 def slow():
-    """Testing aid for PgVault's Server and Logs pages: holds one database query open for a few seconds."""
+    """Testing aid: holds one database query open for a few seconds, to show how the page behaves when the
+    database is slow, and so a database administrator can see (and cancel) a query from the website."""
     if config.online():  # on the public site anyone could use it to tie up the database
         raise profiles.NotAllowed("The slow query is a testing tool for your own computer; it's off on the public site.")
     try:

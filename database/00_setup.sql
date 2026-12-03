@@ -1,12 +1,15 @@
 -- Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy.
--- Taskboard example: setup for an ONLINE database (Neon, or any host that gives no superuser).
+-- Taskboard example: the groundwork every other file stands on. Run it FIRST, on any PostgreSQL database:
+-- on your own computer, or online (Neon, or any host that gives no superuser).
 --
--- On your own computer, PgVault's Setup does this step. Cloud hosts such as Neon don't give a superuser, and
--- PgVault's Setup needs one, so this file creates just what Taskboard needs, as the database's owner:
---   - the roles anon and authenticated (the same names PgVault and Supabase use), which the owner may SET ROLE to
+-- A house needs a foundation before walls, and Taskboard's tables need these before they can exist. As the
+-- database's owner, this file creates:
+--   - the roles anon (visitors) and authenticated (signed-in users), which the owner may SET ROLE to; the same
+--     names Supabase uses
 --   - pgcrypto in the schema "extensions", for bcrypt passwords (extensions.crypt, extensions.gen_salt)
---   - auth.users and auth.uid(), the same shape as PgVault's
--- Run it first, as the owner (on Neon: neondb_owner), then 01_schema.sql, 02_seed.sql, 04, 05 and 06.
+--   - auth.users (every account) and auth.uid() (who is signed in right now), in Supabase's layout
+-- Run it as the owner (on Neon: neondb_owner; on your computer: the owner role from the README, which needs
+-- CREATEROLE), then 01_schema.sql, 02_seed.sql, 04, 05 and 06.
 -- Running it twice changes nothing. It needs PostgreSQL 16 or later (for WITH INHERIT FALSE, SET TRUE).
 
 DO $$
@@ -18,7 +21,7 @@ BEGIN
         CREATE ROLE authenticated NOLOGIN NOINHERIT;
     END IF;
     -- The owner may switch to these roles (the website does SET LOCAL ROLE), without inheriting their rights.
-    -- Skipped when it already may (a rerun, or roles that PgVault's Setup made on this server earlier).
+    -- Skipped when it already may (a rerun, or roles another app made on this server earlier).
     IF NOT (pg_has_role(current_user, 'anon', 'SET') AND pg_has_role(current_user, 'authenticated', 'SET')) THEN
         EXECUTE format('GRANT anon, authenticated TO %I WITH INHERIT FALSE, SET TRUE', current_user);
     END IF;

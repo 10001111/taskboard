@@ -1,7 +1,7 @@
 -- Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy.
 -- Taskboard example: profiles (a picture and a name for every account).
 --
--- Run this in PgVault's SQL Editor, signed in as the database's owner, AFTER 01_schema.sql, 02_seed.sql and
+-- Run it in any SQL tool (psql, for example), signed in as the database's owner, AFTER 01_schema.sql, 02_seed.sql and
 -- 04_kanban_upgrade.sql. Running it twice changes nothing.
 --
 -- Where each part of an account lives:

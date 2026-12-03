@@ -1,7 +1,7 @@
 -- Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy.
 -- Taskboard example: the Kanban upgrade.
 --
--- Run this in PgVault's SQL Editor, signed in as the database's owner, AFTER 01_schema.sql and 02_seed.sql.
+-- Run it in any SQL tool (psql, for example), signed in as the database's owner, AFTER 01_schema.sql and 02_seed.sql.
 -- It works on a new database and on one you have used for a while, and running it twice changes nothing.
 --
 -- What it adds to public.tasks, for the Kanban board (To do / In progress / Done):
@@ -14,7 +14,7 @@
 -- The old "done" column stays too, and a trigger keeps it in step with status:
 --   set status to 'done'  -> done becomes true
 --   set done to true      -> status becomes 'done' (and false moves the card back to 'todo')
--- So you can still tick "done" in PgVault's Table Editor, and the card moves to the Done column.
+-- So setting done = true by hand (in a SQL tool, say) still moves the card to the Done column.
 
 -- 1. The new columns ------------------------------------------------------------------------------
 -- A real project calls a file like this a "migration": a change to a table that already holds data.
@@ -39,7 +39,7 @@ UPDATE public.tasks SET status = 'done' WHERE done AND status <> 'done';
 -- 2. The trigger that keeps done and status in step -----------------------------------------------
 -- A trigger is a function the database runs by itself, here just before a row is saved. It runs as
 -- whoever made the change, so Row Level Security still applies. SET search_path = '' is a safety habit
--- (PgVault's Advisors warns about functions without it): the function can't be tricked into using a
+-- (database checkers warn about functions without it): the function can't be tricked into using a
 -- look-alike table from another schema.
 
 CREATE OR REPLACE FUNCTION public.tasks_sync_done()

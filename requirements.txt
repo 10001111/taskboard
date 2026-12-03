@@ -1,7 +1,7 @@
 # Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy.
 # The website's Python packages. Install with:  python -m pip install -r requirements.txt
 flask>=3.0          # the web framework: routes, sessions, serving the frontend files
-psycopg[binary]>=3.2  # the PostgreSQL driver (the same one PgVault uses)
+psycopg[binary]>=3.2  # the PostgreSQL driver: how Python talks to the database
 python-dotenv>=1.0  # reads the .env file
 
 # Optional:

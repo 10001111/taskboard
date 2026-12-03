@@ -1,10 +1,10 @@
 # Copyright (c) 2026 10001111. All rights reserved. Proprietary: see LICENSE. Do not copy.
-"""Signing up and signing in, against auth.users: the same table PgVault's Authentication page manages.
+"""Signing up and signing in, against auth.users: the table that holds every account.
 
 Passwords are never stored as typed. PostgreSQL's pgcrypto hashes them with bcrypt
-(extensions.crypt(password, extensions.gen_salt('bf'))), exactly as PgVault does, so:
-* a user you add on PgVault's Authentication page can sign in here, and
-* a user who signs up here shows up there (and PgVault's "Test sign-in" works for them).
+(extensions.crypt(password, extensions.gen_salt('bf'))). A hash can check a password but can't be turned back into
+it, so even someone who reads the table doesn't learn anyone's password. auth.users has the same layout Supabase
+uses, so any tool that manages Supabase-style users can manage these accounts too.
 """
 import re
 
@@ -55,6 +55,6 @@ def sign_in(email: str, password: str) -> dict:
             # The same message whether the email or the password was wrong, so nobody can probe for accounts.
             raise AuthError("Wrong email or password.")
         if row["banned"]:
-            raise AuthError("This account is banned for now.")  # PgVault's Ban button sets banned_until
+            raise AuthError("This account is banned for now.")  # an administrator sets banned_until to lock an account
         conn.execute("UPDATE auth.users SET last_sign_in_at = now() WHERE id = %s", [row["id"]])
     return {"id": row["id"], "email": row["email"]}
