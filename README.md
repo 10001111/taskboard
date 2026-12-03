@@ -44,6 +44,7 @@ example-website/
 ├── README.md                 ← you are here
 ├── requirements.txt          ← the Python packages the backend needs
 ├── vercel.json · api/index.py ← how Vercel runs the same backend online (see "Online" below)
+├── .python-version           ← the Python version Vercel uses (3.12)
 ├── .env.example              ← copy to .env and fill in (the database address, a secret key)
 ├── frontend/                 ← what runs in your browser: HTML, CSS, JavaScript
 │   ├── index.html            ← the page
@@ -127,7 +128,8 @@ The full version, with what you should see at each step, is part 1 of
 ## Online (Vercel)
 
 The same code runs as a public website on Vercel, against a PostgreSQL database on the internet (Neon). Vercel
-calls `api/index.py`, which loads the same Flask app. Online mode is switched on with `TASKBOARD_ONLINE=1`:
+calls `api/index.py`, which loads the same Flask app, on Python 3.12 (`.python-version`). Online mode is switched
+on with `TASKBOARD_ONLINE=1`:
 
 | On your computer | Online (`TASKBOARD_ONLINE=1`) |
 |---|---|
