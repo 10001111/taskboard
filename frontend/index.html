@@ -242,22 +242,72 @@
       <span id="chat-unread" class="chat-unread" hidden></span>
     </button>
     <div id="chat-panel" class="chat-panel">
-      <h2 id="chat-title">Chat</h2>
-      <p class="muted small">Everyone signed in to this practice account right now shares this room. You can't see
-        each other's screens, but you can say hello. Be kind: strangers read every word.</p>
-      <ol id="chat-log" class="chat-log" aria-live="polite" aria-label="Messages"></ol>
-      <form id="chat-form" class="chat-form">
-        <label><span class="field-label">Your nickname</span>
-          <input id="chat-nickname" class="input" maxlength="24" autocomplete="nickname" required
-            placeholder="For example Sam"></label>
-        <label><span class="field-label">Message</span>
-          <input id="chat-body" class="input" maxlength="300" autocomplete="off" required
-            placeholder="Say something (no links, keep it friendly)"></label>
-        <button type="submit" class="btn-primary">Send</button>
-      </form>
-      <p id="chat-message" class="message" role="status" aria-live="polite"></p>
-      <p class="muted small">Messages are short (300 characters), one every 3 seconds, and only the latest 100 stay:
-        a chat is a conversation, not an archive. Your nickname is remembered in this browser only.</p>
+      <header class="chat-head">
+        <h2 id="chat-title">Chat</h2>
+        <div class="chat-tabs" role="tablist" aria-label="Chat sidebar">
+          <button type="button" id="chat-tab-room" class="chat-tab" role="tab" aria-selected="true"
+            aria-controls="chat-room">Chat</button>
+          <button type="button" id="chat-tab-info" class="chat-tab" role="tab" aria-selected="false"
+            aria-controls="chat-info" tabindex="-1">Rules &amp; info</button>
+        </div>
+        <label class="chat-nick">
+          <span>Your nickname</span>
+          <input id="chat-nickname" class="input" maxlength="24" autocomplete="nickname"
+            placeholder="Make one up, e.g. Sam" aria-describedby="chat-nick-help">
+        </label>
+        <p id="chat-nick-help" class="sr-only">Everyone in this room uses the same account, so a nickname is how they
+          tell you apart. It is remembered in this browser only.</p>
+      </header>
+
+      <!-- Tab 1: the conversation fills the sidebar; the prompt bar stays at the bottom, below the messages. -->
+      <div id="chat-room" class="chat-room" role="tabpanel" aria-labelledby="chat-tab-room">
+        <ol id="chat-log" class="chat-log" aria-live="polite" aria-label="Messages"></ol>
+        <form id="chat-form" class="prompt-bar">
+          <label for="chat-body" class="sr-only">Message</label>
+          <textarea id="chat-body" rows="1" maxlength="300" required
+            placeholder="Message everyone signed in as this account…"></textarea>
+          <div class="prompt-foot">
+            <span id="chat-count" class="prompt-count" aria-live="off">0 / 300</span>
+            <span class="prompt-hint">Enter to send · Shift+Enter for a new line</span>
+            <button type="submit" id="chat-send" class="prompt-send" aria-label="Send message" disabled>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
+            </button>
+          </div>
+        </form>
+        <p id="chat-message" class="message chat-alert" role="status" aria-live="polite"></p>
+      </div>
+
+      <!-- Tab 2: the rules, and why each one is there. -->
+      <div id="chat-info" class="chat-info" role="tabpanel" aria-labelledby="chat-tab-info" hidden>
+        <h3>Who is here</h3>
+        <p>Everyone signed in to this practice account right now. You all share one account, so you can't see each
+          other's screens, but you can talk. Alice's room and Bob's room are separate: the database keeps them apart,
+          the same way it keeps everyone's lists private.</p>
+        <h3>Roles</h3>
+        <ul>
+          <li><strong>Everyone is equal.</strong> There are no hosts or moderators: every visitor can read and write,
+            and nobody can delete anyone else's message.</li>
+          <li><strong>Your nickname is your name tag.</strong> Make one up at the top. It's shown next to everything
+            you write, and only this browser remembers it.</li>
+          <li><strong>The filter is the referee.</strong> It checks every message before anyone sees it.</li>
+        </ul>
+        <h3>Rules</h3>
+        <ul>
+          <li><strong>Be kind.</strong> Strangers read every word, and this room is for everyone.</li>
+          <li><strong>No links or email addresses.</strong> A public chat is where scams spread, so describe things
+            in words instead.</li>
+          <li><strong>No swear words or slurs.</strong> Disguised ones (sh1t, f u c k) count too.</li>
+          <li><strong>Short messages:</strong> at most 300 characters. Short messages keep a busy room readable.</li>
+          <li><strong>One message every 3 seconds.</strong> Give others a chance to answer.</li>
+          <li><strong>Only the latest 100 messages stay.</strong> A chat is a conversation, not an archive.</li>
+          <li><strong>Never share anything real:</strong> no real names, addresses, phone numbers or passwords.
+            Anyone can sign in to these practice accounts.</li>
+        </ul>
+        <h3>Your own account</h3>
+        <p>Accounts you make yourself have no chat, because a room of one is a diary. Your lists there are private
+          to you.</p>
+      </div>
     </div>
   </aside>
 

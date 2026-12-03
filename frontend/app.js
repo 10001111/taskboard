@@ -797,7 +797,7 @@ function addChatMessages(messages) {
     log.append(el("li", { class: m.mine ? "chat-msg mine" : "chat-msg" },
       el("div", { class: "chat-meta" }, el("strong", { text: m.mine ? `${m.nickname} (you)` : m.nickname }),
         el("time", { datetime: m.created_at, text: time })),
-      el("div", { text: m.body })));
+      el("div", { class: "chat-text", text: m.body })));
     if (!m.mine && chatFolded()) chat.unread += 1;
   }
   // The server keeps the latest 100; the page does too, so a long visit doesn't grow without end.
@@ -812,7 +812,8 @@ async function pollChat() {
   try {
     const answer = await api("GET", `/api/chat?after=${chat.lastId}`);
     const room = answer.room.charAt(0).toUpperCase() + answer.room.slice(1);
-    $("chat-title").textContent = `Chat: everyone signed in as ${room}`;
+    $("chat-title").textContent = `${room}'s room`;
+    $("chat-body").placeholder = `Message everyone signed in as ${room}…`;
     addChatMessages(answer.messages);
   } catch (error) {
     $("chat-message").textContent = error.message;
@@ -835,8 +836,10 @@ function startChat(profile) {
     document.body.classList.remove("chat-folded");
     return;
   }
-  $("chat-title").textContent = "Chat";
+  $("chat-title").textContent = "Chat room";
   $("chat-nickname").value = localStorage.getItem("taskboard.chatNickname") || "";
+  showChatTab("chat-room");
+  fitPrompt();
   setChatFolded(localStorage.getItem("taskboard.chatFolded") === "1");
   placeChat();
   pollChat();
@@ -848,12 +851,60 @@ window.addEventListener("scroll", placeChat, { passive: true });
 window.addEventListener("resize", placeChat);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pollChat(); });
 
+// Two tabs in the sidebar: the conversation, and the rules with the reasons behind them.
+function showChatTab(which) {
+  for (const [tab, panel] of [["chat-tab-room", "chat-room"], ["chat-tab-info", "chat-info"]]) {
+    const on = panel === which;
+    $(tab).setAttribute("aria-selected", String(on));
+    $(tab).tabIndex = on ? 0 : -1;
+    $(panel).hidden = !on;
+  }
+  if (which === "chat-room") scrollChatToEnd();
+}
+$("chat-tab-room").addEventListener("click", () => showChatTab("chat-room"));
+$("chat-tab-info").addEventListener("click", () => showChatTab("chat-info"));
+for (const id of ["chat-tab-room", "chat-tab-info"]) {
+  $(id).addEventListener("keydown", (event) => {  // arrow keys move between tabs, as screen-reader users expect
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const next = id === "chat-tab-room" ? "chat-tab-info" : "chat-tab-room";
+    showChatTab(next === "chat-tab-room" ? "chat-room" : "chat-info");
+    $(next).focus();
+  });
+}
+
+// The nickname is a name tag, not a password: remembered in this browser as soon as it's typed.
+$("chat-nickname").addEventListener("change", () => {
+  localStorage.setItem("taskboard.chatNickname", $("chat-nickname").value.trim());
+});
+
+// The prompt bar: it grows with the text (up to a few lines), counts characters, and sends on Enter.
+function fitPrompt() {
+  const box = $("chat-body");
+  box.style.height = "auto";
+  box.style.height = `${Math.min(box.scrollHeight, 140)}px`;
+  const length = box.value.length;
+  $("chat-count").textContent = `${length} / 300`;
+  $("chat-count").classList.toggle("near", length > 270);
+  $("chat-send").disabled = box.value.trim() === "";
+}
+$("chat-body").addEventListener("input", fitPrompt);
+$("chat-body").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    if (!$("chat-send").disabled) $("chat-form").requestSubmit();
+  }
+});
+
 $("chat-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const nickname = $("chat-nickname").value.trim();
   const body = $("chat-body").value.trim();
-  const button = event.submitter;
-  if (button) button.disabled = true;
+  if (!nickname) {
+    $("chat-message").textContent = "Make up a nickname first (at the top): it's how others tell you apart.";
+    $("chat-nickname").focus();
+    return;
+  }
+  $("chat-send").disabled = true;
   try {
     const message = await api("POST", "/api/chat", { nickname, body });
     localStorage.setItem("taskboard.chatNickname", nickname);
@@ -863,7 +914,7 @@ $("chat-form").addEventListener("submit", async (event) => {
   } catch (error) {
     $("chat-message").textContent = error.message;
   } finally {
-    if (button) button.disabled = false;
+    fitPrompt();
     $("chat-body").focus();
   }
 });

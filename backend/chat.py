@@ -42,8 +42,17 @@ def new_sender() -> str:
     return secrets.token_hex(8)
 
 
+MAX_LINES = 6
+
+
 def _clean(text, limit: int, what: str) -> str:
-    text = " ".join(text.split()) if isinstance(text, str) else ""
+    """Tidy the spaces, keep a message's line breaks (Shift+Enter in the prompt bar), then check it."""
+    lines = [" ".join(line.split()) for line in text.splitlines()] if isinstance(text, str) else []
+    if what == "nickname":
+        lines = [" ".join(lines)]
+    text = "\n".join(line for line in lines if line)
+    if text.count("\n") >= MAX_LINES:
+        raise ValueError(f"A {what} has at most {MAX_LINES} lines: keep it short, so the room stays readable.")
     if not text:
         raise ValueError(f"Write a {what} first.")
     if len(text) > limit:

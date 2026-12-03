@@ -31,9 +31,12 @@ it never asks for anything real, so you can explore freely.
    nobody who finds your device unlocked can lock you out.
 7. **Chat with the others (Alice and Bob only).** Many people can be signed in as Alice at the same moment, each
    alone with the same lists. The **Chat** sidebar on the right turns that crowd into company: everyone signed in
-   to the same practice account shares one room. Pick a nickname, say hello, and fold the sidebar away with the
-   arrow on its left edge when you want the whole screen for your board; a badge counts what you missed. Your own
-   account has no chat, because a room of one is a diary.
+   to the same practice account shares one room, and the conversation fills the whole sidebar. Make up a nickname
+   in the field at the top, then type in the prompt bar at the bottom: Enter sends, Shift+Enter starts a new line.
+   The **Rules & info** tab explains who is in the room, the roles (everyone is equal; the filter is the referee)
+   and each rule with its reason. Fold the sidebar away with the arrow on its left edge when you want the whole
+   screen for your board; a badge counts what you missed. Your own account has no chat, because a room of one is a
+   diary.
 8. **Dark mode** is one click away in the top bar. **Delete** always takes two clicks, so nothing goes by accident.
 
 The **Announcements** card is news for everyone, signed in or not. Public things stay public; your lists never are.

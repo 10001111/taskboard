@@ -501,6 +501,7 @@ def test_chat_refuses_links_bad_words_long_and_fast_messages(client):
             assert say_in_chat(client, body).status_code == 400, body
         assert say_in_chat(client, "fine", nickname="b!tch").status_code == 400
         assert say_in_chat(client, "fine", nickname="").status_code == 400
-        assert say_in_chat(client, "A friendly hello").status_code == 201
+        sent = say_in_chat(client, "A friendly hello\n\n  on two   lines ")
+        assert sent.status_code == 201 and sent.get_json()["body"] == "A friendly hello\non two lines"
         too_soon = say_in_chat(client, "And again straight away")
         assert too_soon.status_code == 400 and "3 seconds" in too_soon.get_json()["error"]
