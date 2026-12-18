@@ -119,6 +119,7 @@ example-website/
 │   ├── chat.py               ← service layer: chat rooms
 │   ├── password_reset.py     ← forgot your password: a code only for a computer you've signed in on
 │   ├── moderation.py         ← the chat's filter: no links, no swear words or slurs
+│   ├── copies.py             ← records where copies of the website run
 │   ├── cache.py              ← optional Redis (a visit counter and a 60-second cache)
 │   └── config.py             ← reads .env
 ├── database/                 ← SQL you run once, in order, to build the database
@@ -135,6 +136,7 @@ example-website/
 │   ├── 11_member_chat.sql   ← shared members' room and room isolation
 │   ├── 13_chat_reset.sql     ← registered accounts can empty the members' room
 │   ├── 12_announcement_names.sql ← convert the original sample announcements to name templates
+│   ├── 14_copy_sightings.sql ← where copies of the website run (only the owner can read it)
 │   └── move_to_online.ps1    ← copies this computer's data to an empty online database
 ├── tests/test_api.py         ← automatic checks of the API and of the privacy rules
 └── docs/
@@ -158,7 +160,7 @@ You need **PostgreSQL 16 or later** (with `psql`, which comes with it) and **Pyt
 2. **Build the tables.** In this folder, run the SQL files in order, as the owner (it asks for the password):
 
    ```powershell
-   foreach ($f in "00_setup", "01_schema", "02_seed", "04_kanban_upgrade", "05_profiles", "06_avatar_presets", "07_chat", "08_chat_presence", "10_chat_name_suffixes", "11_member_chat", "13_chat_reset") {
+   foreach ($f in "00_setup", "01_schema", "02_seed", "04_kanban_upgrade", "05_profiles", "06_avatar_presets", "07_chat", "08_chat_presence", "10_chat_name_suffixes", "11_member_chat", "13_chat_reset", "14_copy_sightings") {
        psql "postgresql://taskboard_owner@localhost:5432/taskboard" -v ON_ERROR_STOP=1 -f "database\$f.sql"
    }
    ```
@@ -231,7 +233,8 @@ applies the registered SQL files transactionally and records them in `public.tas
 owner must have permission to change the chat tables. For a new database, still run the setup files above first.
 New chat migrations must be added to `CHAT_MIGRATIONS` in `backend/migrations.py` and be safe to run on existing
 data; never edit a migration that has already been published. The announcement template migration is applied
-automatically when announcements are first requested and only changes the original, unedited samples.
+automatically when announcements are first requested and only changes the original, unedited samples. The
+copy-report table (`14_copy_sightings.sql`) is applied when the first report arrives.
 
 ## Safety
 
@@ -252,3 +255,7 @@ pass it off as someone else's. See [LICENSE](LICENSE).
 
 **Official source:** https://github.com/10001111. Every file carries the copyright line, and the website's footer
 shows it. A copy elsewhere, or a look-alike website, is not from the author: please report it by opening an issue.
+
+A copy of the page running at another address reports that address to the official website, at most once a day
+per browser (`backend/copies.py`). Nothing about its visitors is sent. The owner sees the reports with
+`SELECT * FROM public.copy_sightings ORDER BY last_seen DESC;`.

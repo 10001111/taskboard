@@ -8,9 +8,11 @@ import db
 CHAT_MIGRATIONS = ("07_chat.sql", "08_chat_presence.sql", "10_chat_name_suffixes.sql", "11_member_chat.sql",
                    "13_chat_reset.sql")
 ANNOUNCEMENT_MIGRATIONS = ("12_announcement_names.sql",)
+COPY_MIGRATIONS = ("14_copy_sightings.sql",)
 _lock = threading.Lock()
 _chat_ready = False
 _announcements_ready = False
+_copies_ready = False
 
 
 def _apply(names: tuple[str, ...]) -> None:
@@ -52,3 +54,14 @@ def ensure_announcement_schema() -> None:
             return
         _apply(ANNOUNCEMENT_MIGRATIONS)
         _announcements_ready = True
+
+
+def ensure_copy_schema() -> None:
+    global _copies_ready
+    if _copies_ready:
+        return
+    with _lock:
+        if _copies_ready:
+            return
+        _apply(COPY_MIGRATIONS)
+        _copies_ready = True

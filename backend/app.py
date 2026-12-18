@@ -21,6 +21,7 @@ import board
 import cache
 import chat
 import config
+import copies
 import db
 import password_reset
 import profiles
@@ -30,6 +31,8 @@ db.init(settings.database_url)
 cache.init(settings.redis_url)
 
 FRONTEND = config.ROOT / "frontend"
+# The official website. Copies of the page running anywhere else report their address to it (/api/ping below).
+HOME = "https://taskboard-six-iota.vercel.app"
 app = Flask(__name__, static_folder=str(FRONTEND), static_url_path="")
 app.secret_key = settings.secret_key
 # Online the site is served over HTTPS only, so the session cookie may never travel over plain HTTP.
@@ -44,7 +47,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 def security_headers(response):
     """Headers that make a copied or faked page harder to build on top of this one, and scripts harder to inject:
     no other site may show this one in a frame (so nobody can wrap it in a look-alike), only this site's own
-    scripts run, and the browser never guesses a file's type."""
+    scripts run, and the browser never guesses a file's type. The page may call only this site and HOME, so a copy
+    of the whole website, headers and all, can still report where it runs."""
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "same-origin")
@@ -59,7 +63,7 @@ def security_headers(response):
     response.headers.setdefault(
         "Content-Security-Policy",
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
+        f"connect-src 'self' {HOME}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
     )
     return response
 
@@ -189,6 +193,16 @@ def slow():
 @app.get("/api/stats")
 def stats():
     return jsonify(visits=cache.visits(), redis=cache.enabled())
+
+
+@app.post("/api/ping")
+def report_copy():
+    """A copy of the page at another address reports it here (backend/copies.py explains). The body is the page's
+    address as plain text, the way navigator.sendBeacon sends it. The copy is answered with an empty 204."""
+    data = request.stream.read(copies.MAX_BODY + 1)
+    if len(data) <= copies.MAX_BODY:
+        copies.record(request.headers.get("Origin"), data.decode("utf-8", "replace"))
+    return "", 204
 
 
 # --- API: accounts -----------------------------------------------------------------------------------

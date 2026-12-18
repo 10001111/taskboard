@@ -67,6 +67,7 @@ flowchart TB
 | `db.py` | Data | The only place that opens a database connection |
 | `chat.py` | Service | Chat: separate practice rooms and one shared members' room (`public.chat_messages`, as `authenticated`, with RLS separating rooms), the limits, trimming to the latest 100, and the members' room reset |
 | `moderation.py` | Service | The chat's filter: refuses links and email addresses, and common swear words and slurs (also as `sh1t` or `f u c k`), whole words only |
+| `copies.py` | Service | Records where copies of the website run: a copy's page reports its address to `/api/ping`, which saves it in `public.copy_sightings` (as `anon`, through a function; only the owner can read the table) |
 | `cache.py` | Optional | Redis: a visit counter and a 60-second cache of the announcements |
 | `config.py` | Settings | Reads `.env`, and refuses to start with a missing or placeholder value |
 

@@ -1312,6 +1312,29 @@ $("newpass-form").addEventListener("submit", async (event) => {
   }
 });
 
+// --- copies of this page --------------------------------------------------------------------------------
+
+// The author's own addresses: the two Vercel projects, their preview deployments, and your own computer.
+const HOME = "https://taskboard-six-iota.vercel.app";
+const OWN_HOSTS = ["taskboard-six-iota.vercel.app", "todolist-kanban-six.vercel.app", "localhost", "127.0.0.1", "[::1]"];
+const OWN_PREVIEWS = "-10001111s-projects.vercel.app";
+
+// Served from any other address, the page tells the official site where it runs, at most once a day per browser
+// (backend/copies.py). Only the page's address is sent, nothing about the visitor. A page opened from a file has
+// no address and stays quiet. Whatever happens here, the page itself carries on.
+function reportCopy() {
+  try {
+    const host = location.hostname;
+    if (!host || OWN_HOSTS.includes(host) || host.endsWith(OWN_PREVIEWS)) return;
+    const today = new Date().toISOString().slice(0, 10);
+    if (localStorage.getItem("taskboard.ping") === today) return;
+    localStorage.setItem("taskboard.ping", today);
+    navigator.sendBeacon(`${HOME}/api/ping`, location.origin + location.pathname);
+  } catch {
+    // no storage or no sendBeacon in this browser: nothing to report with
+  }
+}
+
 // --- start -------------------------------------------------------------------------------------------
 
 async function start() {
@@ -1337,4 +1360,5 @@ async function start() {
   }
 }
 
+reportCopy();
 start();

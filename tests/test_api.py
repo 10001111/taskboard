@@ -538,6 +538,7 @@ def test_security_headers(client):
     page = client.get("/")
     assert page.headers["X-Frame-Options"] == "DENY"
     assert "frame-ancestors 'none'" in page.headers["Content-Security-Policy"]
+    assert f"connect-src 'self' {website.HOME};" in page.headers["Content-Security-Policy"]  # copies can report
     assert "camera=()" in page.headers["Permissions-Policy"]
     assert page.headers["Cross-Origin-Opener-Policy"] == "same-origin"
     assert "Strict-Transport-Security" not in page.headers  # on your computer the site is plain HTTP
@@ -547,6 +548,81 @@ def test_security_headers(client):
 def test_https_only_online(client, monkeypatch):
     monkeypatch.setenv("TASKBOARD_ONLINE", "1")
     assert client.get("/api/health").headers["Strict-Transport-Security"].startswith("max-age=63072000")
+
+
+# --- copies of the website report where they run (backend/copies.py, database/14_copy_sightings.sql) ----------
+
+@contextmanager
+def copy_at():
+    """A made-up address for a copy of the website; its row is deleted again at the end."""
+    origin = f"https://copy-{uuid.uuid4().hex[:12]}.example.com"
+    try:
+        yield origin
+    finally:
+        with website.db.as_owner() as conn:
+            conn.execute("DELETE FROM public.copy_sightings WHERE origin = %s", [origin])
+
+
+def report_copy(client, origin, body):
+    """What navigator.sendBeacon sends from a copy: its page's address as plain text, with the browser's Origin."""
+    headers = {"Origin": origin} if origin else {}
+    return client.post("/api/ping", data=body, headers=headers, content_type="text/plain;charset=UTF-8")
+
+
+def sighting(origin):
+    with website.db.as_owner() as conn:
+        return conn.execute("SELECT page, hits FROM public.copy_sightings WHERE origin = %s", [origin]).fetchone()
+
+
+def test_a_copy_reports_where_it_runs(client):
+    with copy_at() as origin:
+        answer = report_copy(client, origin, f"{origin}/")
+        assert answer.status_code == 204 and answer.data == b""
+        assert sighting(origin) == {"page": "/", "hits": 1}
+        assert report_copy(client, origin, f"{origin}/board?q=1#top").status_code == 204
+        assert sighting(origin) == {"page": "/board", "hits": 2}  # the latest page, without its query
+        assert report_copy(client, origin, "https://somewhere-else.example/").status_code == 204
+        assert sighting(origin) == {"page": "/board", "hits": 3}  # a page at another address isn't kept
+
+
+def test_reports_without_a_real_address_are_ignored(client, monkeypatch):
+    def never(*_args, **_kwargs):
+        raise AssertionError("nothing may reach the database")
+
+    monkeypatch.setattr(website.copies.db, "as_role", never)
+    for origin in (None, "null", "file://", "https://copy.example.com/board", "javascript:alert(1)",
+                   "https://user@copy.example.com", "https://" + "a" * 200 + ".example"):
+        assert report_copy(client, origin, "https://copy.example.com/").status_code == 204
+    assert report_copy(client, "https://copy.example.com", "x" * 1001).status_code == 204  # too long to read
+
+
+def test_copy_reports_are_private(client):
+    with copy_at() as origin:
+        assert report_copy(client, origin, f"{origin}/").status_code == 204  # also applies the migration
+    with website.db.as_owner() as conn:
+        rights = conn.execute(
+            "SELECT has_table_privilege('anon', 'public.copy_sightings', 'SELECT') AS anon_reads, "
+            "has_table_privilege('authenticated', 'public.copy_sightings', 'SELECT') AS members_read, "
+            "has_function_privilege('authenticated', 'public.record_copy_sighting(text, text)', 'EXECUTE') "
+            "AS members_report"
+        ).fetchone()
+    assert rights == {"anon_reads": False, "members_read": False, "members_report": False}
+
+
+def test_made_up_reports_cannot_fill_the_database(client):
+    with copy_at() as known:
+        assert report_copy(client, known, f"{known}/").status_code == 204
+        with website.db.as_owner() as conn:
+            with conn.transaction(force_rollback=True):
+                conn.execute("INSERT INTO public.copy_sightings (origin) SELECT 'https://filler-' || n || '.example' "
+                             "FROM generate_series(1, 1000) AS n ON CONFLICT DO NOTHING")
+                conn.execute("SELECT public.record_copy_sighting('https://one-too-many.example', '/')")
+                conn.execute("SELECT public.record_copy_sighting(%s, '/')", [known])
+                found = {row["origin"]: row["hits"] for row in conn.execute(
+                    "SELECT origin, hits FROM public.copy_sightings WHERE origin IN (%s, 'https://one-too-many.example')",
+                    [known],
+                ).fetchall()}
+                assert found == {known: 2}  # full: no new address, but a known one keeps counting
 
 
 # --- the practice accounts' chat (database/07_chat.sql, backend/chat.py) ----------------------------------
