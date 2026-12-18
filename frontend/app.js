@@ -775,27 +775,11 @@ $("slow").addEventListener("click", async () => {
 // empty room. The sidebar folds away to a slim strip; while folded, a badge counts what you missed.
 
 const chat = { open: false, generation: 0, lastId: 0, timer: null, presenceTimer: null,
-  refreshTimer: null, week: null, suffixLength: null, refreshRequested: false, refreshVersion: 0,
-  unread: 0, busy: false, presenceBusy: false };
+  suffixLength: null, refreshRequested: false, refreshVersion: 0,
+  unread: 0, busy: false, request: Promise.resolve(), presenceBusy: false };
 const CHAT_EVERY_MS = 4000;
 const PRESENCE_EVERY_MS = 15000;
 const CHAT_ACTIVITY_KEY = "taskboard.chatActivity";
-const DAY_MS = 86400000;
-const WEEK_MS = 7 * DAY_MS;
-
-function chatWeek() {
-  return Math.floor((Date.now() + 3 * DAY_MS) / WEEK_MS);
-}
-
-function updateChatRefresh() {
-  const left = Math.max(0, (chatWeek() + 1) * WEEK_MS - 3 * DAY_MS - Date.now());
-  const seconds = Math.floor(left / 1000);
-  const days = Math.floor(seconds / 86400);
-  const hours = Math.floor(seconds % 86400 / 3600);
-  const minutes = Math.floor(seconds % 3600 / 60);
-  $("chat-refresh").textContent = `Weekly refresh in ${days}d ${hours}h ${minutes}m ${seconds % 60}s (Monday UTC)`;
-  if (chat.week !== null && chat.week !== chatWeek()) pollChat();
-}
 
 function recordChatActivity() {
   if (!chat.open) return;
@@ -903,11 +887,15 @@ function addChatMessages(messages, unreadAfter = 0) {
   if (nearEnd || messages.some((m) => m.mine)) scrollChatToEnd();
 }
 
-async function pollChat() {
-  if (!chat.open || chat.busy || document.hidden) return;
+// Returns the check that is on its way, so the reload button can wait for it.
+function pollChat() {
+  if (chat.open && !chat.busy && !document.hidden) chat.request = readChat();
+  return chat.request;
+}
+
+async function readChat() {
   const generation = chat.generation;
-  const week = chatWeek();
-  const refresh = chat.refreshRequested || (chat.week !== null && chat.week !== week);
+  const refresh = chat.refreshRequested;
   const refreshVersion = chat.refreshVersion;
   const previousSuffixLength = chat.suffixLength;
   const previousId = chat.lastId;
@@ -919,7 +907,6 @@ async function pollChat() {
       $("chat-log").replaceChildren();
       chat.lastId = 0;
     }
-    chat.week = week;
     chat.suffixLength = answer.suffix_length;
     chat.refreshRequested = chat.refreshVersion !== refreshVersion
       || (!refresh && previousSuffixLength !== null && previousSuffixLength !== answer.suffix_length);
@@ -951,7 +938,6 @@ function startChat(profile) {
   document.body.classList.toggle("has-chat", wanted);
   clearInterval(chat.timer);
   clearInterval(chat.presenceTimer);
-  clearInterval(chat.refreshTimer);
   $("chat-log").replaceChildren();
   $("chat-visitors").replaceChildren();
   $("chat-online-count").textContent = "Online visitors: unknown";
@@ -961,7 +947,6 @@ function startChat(profile) {
   $("chat-poll-error").textContent = "";
   $("chat-message").textContent = "";
   chat.lastId = 0;
-  chat.week = null;
   chat.suffixLength = null;
   chat.refreshRequested = false;
   chat.refreshVersion = 0;
@@ -979,13 +964,27 @@ function startChat(profile) {
   placeChat();
   pollChat();
   pollPresence();
-  updateChatRefresh();
   chat.timer = setInterval(pollChat, CHAT_EVERY_MS);
   chat.presenceTimer = setInterval(pollPresence, PRESENCE_EVERY_MS);
-  chat.refreshTimer = setInterval(updateChatRefresh, 1000);
+}
+
+// The reload button reads the room's kept messages again from the start and redraws the list. It only changes what
+// this browser shows: nothing on the server is deleted or changed.
+async function reloadChat() {
+  const button = $("chat-reload");
+  button.disabled = true;
+  chat.refreshRequested = true;
+  chat.refreshVersion += 1;
+  try {
+    if (chat.busy) await chat.request;  // a check already on its way finishes first
+    await pollChat();
+  } finally {
+    button.disabled = false;
+  }
 }
 
 $("chat-toggle").addEventListener("click", () => setChatFolded(!chatFolded()));
+$("chat-reload").addEventListener("click", reloadChat);
 window.addEventListener("scroll", placeChat, { passive: true });
 window.addEventListener("resize", placeChat);
 document.addEventListener("visibilitychange", () => {

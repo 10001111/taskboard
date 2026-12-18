@@ -275,7 +275,12 @@
 
       <!-- Tab 1: the conversation fills the sidebar; the prompt bar stays at the bottom, below the messages. -->
       <div id="chat-room" class="chat-room" role="tabpanel" aria-labelledby="chat-tab-room">
-        <p id="chat-refresh" class="chat-refresh">Weekly chat refresh: calculating...</p>
+        <button type="button" id="chat-reload" class="chat-reload"
+          title="Load the room's latest messages again, in this browser only. Nothing is deleted.">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4v6h-6"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L21 10"/></svg>
+          Reload messages
+        </button>
         <details class="chat-presence">
           <summary id="chat-online-count">Online visitors: unknown</summary>
           <p>Includes AFK visitors. Counts browser sessions, not necessarily different people.</p>
@@ -334,7 +339,6 @@
           <li><strong>Short messages:</strong> at most 300 characters. Short messages keep a busy room readable.</li>
           <li><strong>One message every 3 seconds.</strong> Give others a chance to answer.</li>
           <li><strong>Only the latest 100 messages stay.</strong> A chat is a conversation, not an archive.</li>
-          <li><strong>Weekly refresh:</strong> the conversation reloads each Monday at 00:00 UTC without deleting messages.</li>
           <li><strong>Never share anything real:</strong> no real names, addresses, phone numbers or passwords.
             Other visitors can read this room.</li>
         </ul>
