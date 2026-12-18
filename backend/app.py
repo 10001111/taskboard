@@ -103,7 +103,8 @@ def database_not_upgraded(exc):
 def table_missing(exc):
     # Profiles, chat messages and chat presence each have their own database upgrade.
     log.error("table missing: %s", str(exc).splitlines()[0] if str(exc) else "")
-    file = ("10_chat_name_suffixes.sql" if "chat_identities" in str(exc)
+    file = ("13_chat_reset.sql" if "chat_resets" in str(exc)
+            else "10_chat_name_suffixes.sql" if "chat_identities" in str(exc)
             else "08_chat_presence.sql" if "chat_presence" in str(exc)
             else "07_chat.sql" if "chat_messages" in str(exc) else "05_profiles.sql")
     return jsonify(error=f"The website's database is missing an update (database/{file}). "
@@ -419,6 +420,14 @@ def post_chat():
                         session.get("chat_last_sent"))
     session["chat_last_sent"] = time.time()
     return jsonify(message), 201
+
+
+@app.delete("/api/chat")
+@signed_in
+def reset_chat():
+    """Empty the members' room: every message goes, for everyone in it. Registered accounts only (403 for Alice and
+    Bob, whose rooms anyone can join)."""
+    return jsonify(chat.reset(session["user_id"]))
 
 
 @app.post("/api/chat/presence")

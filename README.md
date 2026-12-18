@@ -35,8 +35,8 @@ accounts let you explore the website; do not put sensitive personal information 
    share that practice account's room; signed-up accounts share a separate members' room. Make up a nickname
    in the field at the top, then type in the prompt bar at the bottom: Enter sends, Shift+Enter starts a new line.
    The site adds a suffix to your chosen name that is unique across all rooms: four characters, expanding to six
-   when at least 50 visitors are connected to your room. Use the emoji picker in the prompt bar. A countdown shows when the conversation
-   reloads each Monday at 00:00 UTC; the refresh does not delete messages.
+   when at least 50 visitors are connected to your room. Use the emoji picker in the prompt bar. In the members' room, **Reset chat room** deletes
+   every message for everyone, after you confirm; it can't be undone. Alice's and Bob's rooms can't be reset.
    The **Rules & info** tab explains who is in the room, the roles (everyone is equal; the filter is the referee)
    and each rule with its reason. The sidebar counts connected browser sessions (including AFK), not necessarily
    different people; open the count in Chat to see visitors' Online, AFK and Offline statuses. AFK means five
@@ -77,7 +77,7 @@ you.
 Chat is public to everyone in its room, so it protects itself: messages are short (300 characters), each visitor
 may send one every 3 seconds, links and email addresses are refused (a public chat is where scams spread), common
 swear words and slurs are refused, and only the latest 100 messages are kept. Alice's room, Bob's room and the
-members' room are separate. Never share passwords or personal details in chat.
+members' room are separate. Any registered account can reset the members' room; the practice rooms can't be reset. Never share passwords or personal details in chat.
 
 ## How it is built
 
@@ -132,6 +132,7 @@ example-website/
 │   ├── 08_chat_presence.sql  ← room-scoped visitor presence
 │   ├── 10_chat_name_suffixes.sql ← unique chat name suffixes
 │   ├── 11_member_chat.sql   ← shared members' room and room isolation
+│   ├── 13_chat_reset.sql     ← registered accounts can empty the members' room
 │   ├── 12_announcement_names.sql ← convert the original sample announcements to name templates
 │   └── move_to_online.ps1    ← copies this computer's data to an empty online database
 ├── tests/test_api.py         ← automatic checks of the API and of the privacy rules
@@ -156,7 +157,7 @@ You need **PostgreSQL 16 or later** (with `psql`, which comes with it) and **Pyt
 2. **Build the tables.** In this folder, run the SQL files in order, as the owner (it asks for the password):
 
    ```powershell
-   foreach ($f in "00_setup", "01_schema", "02_seed", "04_kanban_upgrade", "05_profiles", "06_avatar_presets", "07_chat", "08_chat_presence", "10_chat_name_suffixes", "11_member_chat") {
+   foreach ($f in "00_setup", "01_schema", "02_seed", "04_kanban_upgrade", "05_profiles", "06_avatar_presets", "07_chat", "08_chat_presence", "10_chat_name_suffixes", "11_member_chat", "13_chat_reset") {
        psql "postgresql://taskboard_owner@localhost:5432/taskboard" -v ON_ERROR_STOP=1 -f "database\$f.sql"
    }
    ```

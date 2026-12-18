@@ -297,10 +297,26 @@ html[data-theme="dark"] .eyebrow { color: #7fd1a0; }
 .chat-nick span { flex: 0 0 auto; }
 .chat-nick .input { flex: 1 1 auto; min-width: 0; min-height: 36px; padding: 6px 10px; }
 .chat-nick-help { margin: 0; color: var(--muted); font-size: 0.75rem; overflow-wrap: anywhere; }
-.chat-reload { flex: 0 0 auto; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
-  min-height: 32px; margin: 8px 16px 0; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px;
-  background: var(--surface); color: var(--muted); font-size: 0.78rem; font-weight: 600; }
-.chat-reload:hover { background: var(--hover); color: var(--text); }
+/* Reset chat room (members' room only): a quiet button, then a red confirmation before anything is deleted. */
+.chat-reset { flex: 0 0 auto; display: grid; gap: 6px; justify-items: start; padding: 8px 16px 0; }
+.chat-reset[hidden], .chat-reset-confirm[hidden] { display: none; }
+.chat-reset-open { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 10px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted);
+  font-size: 0.78rem; font-weight: 600; }
+.chat-reset-open:hover, .chat-reset-open[aria-expanded="true"] { border-color: var(--hi-fg); color: var(--hi-fg); }
+.chat-reset-confirm { justify-self: stretch; padding: 10px 12px; border: 1px solid var(--hi-fg); border-radius: 8px;
+  background: var(--hi-bg); font-size: 0.8rem; line-height: 1.4; }
+.chat-reset-confirm p { margin: 0 0 8px; }
+.chat-reset-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.chat-reset-yes, .chat-reset-no { min-height: 32px; padding: 4px 12px; border-radius: 8px; font-size: 0.8rem;
+  font-weight: 700; }
+.chat-reset-yes { border: none; background: var(--hi-fg); color: var(--surface); }
+.chat-reset-yes:hover { filter: brightness(1.15); }
+.chat-reset-no { border: 1px solid var(--border); background: var(--surface); }
+.chat-reset-no:hover { background: var(--hover); }
+.chat-reset-note { margin: 0; color: var(--muted); font-size: 0.75rem; }
+.chat-reset-note:empty { display: none; }
+.chat-reset-note.error { color: var(--hi-fg); }
 /* Tab 1: the messages take every pixel the prompt bar doesn't need. */
 .chat-room { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .chat-room[hidden] { display: none; }

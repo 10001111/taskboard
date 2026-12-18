@@ -12,6 +12,9 @@ Everyone in a room is the same account, so who wrote a message can't come from t
 
 The chat is public (anyone who reads the sign-in card can join), so it protects itself: short messages, one message
 every few seconds per visitor, no links, no common swear words or slurs, and only the latest messages are kept.
+
+Registered accounts may reset the members' room: every message goes, for everyone (database/13_chat_reset.sql).
+The practice rooms can't be reset, because anyone at all can be Alice or Bob.
 """
 import secrets
 import string
@@ -108,9 +111,12 @@ def messages(user_id: str, sender: str | None, after: int = 0) -> dict:
         for row in rows:
             if row["suffix"] is None:
                 row["suffix"] = _suffix(conn, row["sender"])
+        reset = conn.execute("SELECT reset_at FROM public.chat_resets").fetchone()  # RLS: this room's only
     return {
         "room": name,
         "suffix_length": length,
+        # When the room was last emptied: a page that sees it change clears its list.
+        "reset_at": reset["reset_at"].isoformat() if reset else None,
         "messages": [{"id": r["id"], "nickname": r["nickname"] + r["suffix"][:length], "body": r["body"],
                       "created_at": r["created_at"].isoformat(), "mine": bool(sender) and r["sender"] == sender}
                      for r in reversed(rows)],
@@ -187,3 +193,14 @@ def post(user_id: str, sender: str, nickname, body, last_sent: float | None) -> 
         conn.execute("SELECT public.chat_trim_messages()")
     return {"id": row["id"], "nickname": row["nickname"] + suffix[:length], "body": row["body"],
             "created_at": row["created_at"].isoformat(), "mine": True}
+
+
+def reset(user_id: str) -> dict:
+    """Delete every message in the members' room, for everyone in it. Registered accounts only."""
+    if room(user_id) != "members":
+        raise profiles.NotAllowed("Only registered accounts can reset a chat room. Alice's and Bob's practice rooms "
+                                  "can't be reset, because anyone can sign in to them.")
+    with db.as_role("authenticated", user_id) as conn:
+        removed = conn.execute("SELECT public.chat_reset_room() AS n").fetchone()["n"]
+        reset_at = conn.execute("SELECT reset_at FROM public.chat_resets").fetchone()["reset_at"]
+    return {"room": "members", "removed": removed, "reset_at": reset_at.isoformat()}

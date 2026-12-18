@@ -275,12 +275,24 @@
 
       <!-- Tab 1: the conversation fills the sidebar; the prompt bar stays at the bottom, below the messages. -->
       <div id="chat-room" class="chat-room" role="tabpanel" aria-labelledby="chat-tab-room">
-        <button type="button" id="chat-reload" class="chat-reload"
-          title="Load the room's latest messages again, in this browser only. Nothing is deleted.">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
-            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4v6h-6"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L21 10"/></svg>
-          Reload messages
-        </button>
+        <!-- Registered accounts only: empty the members' room for everyone. Hidden in Alice's and Bob's rooms. -->
+        <div id="chat-reset" class="chat-reset" hidden>
+          <button type="button" id="chat-reset-open" class="chat-reset-open" aria-expanded="false"
+            aria-controls="chat-reset-confirm">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+            Reset chat room
+          </button>
+          <div id="chat-reset-confirm" class="chat-reset-confirm" hidden>
+            <p id="chat-reset-question"><strong>Delete every message in this room, for everyone?</strong>
+              This can't be undone.</p>
+            <div class="chat-reset-actions">
+              <button type="button" id="chat-reset-yes" class="chat-reset-yes">Delete all messages</button>
+              <button type="button" id="chat-reset-no" class="chat-reset-no">Cancel</button>
+            </div>
+          </div>
+          <p id="chat-reset-note" class="chat-reset-note" role="status"></p>
+        </div>
         <details class="chat-presence">
           <summary id="chat-online-count">Online visitors: unknown</summary>
           <p>Includes AFK visitors. Counts browser sessions, not necessarily different people.</p>
@@ -325,7 +337,7 @@
         <h3>Roles</h3>
         <ul>
           <li><strong>Everyone is equal.</strong> There are no hosts or moderators: every visitor can read and write,
-            and nobody can delete anyone else's message.</li>
+            and nobody can delete a single message. In the members' room, though, anyone can empty the whole room.</li>
           <li><strong>Your nickname is your name tag.</strong> Choose a name at the top. The site adds a suffix
             unique across all rooms: four characters, or six when at least 50 visitors are connected to this room.</li>
           <li><strong>The filter is the referee.</strong> It checks every message before anyone sees it.</li>
@@ -339,6 +351,9 @@
           <li><strong>Short messages:</strong> at most 300 characters. Short messages keep a busy room readable.</li>
           <li><strong>One message every 3 seconds.</strong> Give others a chance to answer.</li>
           <li><strong>Only the latest 100 messages stay.</strong> A chat is a conversation, not an archive.</li>
+          <li><strong>Members can reset their room.</strong> In the members' room, any registered account can delete
+            every message at once with Reset chat room. Alice's and Bob's rooms can't be reset: anyone can sign in
+            to them.</li>
           <li><strong>Never share anything real:</strong> no real names, addresses, phone numbers or passwords.
             Other visitors can read this room.</li>
         </ul>

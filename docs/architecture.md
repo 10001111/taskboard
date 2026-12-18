@@ -65,7 +65,7 @@ flowchart TB
 | `board.py` | Service | What the website can do: read announcements, list a user's lists and tasks, add, move between columns, edit and delete them |
 | `profiles.py` | Service | Your picture and name (`public.profiles`, as `authenticated`, so RLS applies) and your email and password (`auth.users`, as the owner, only after checking your current password); the practice accounts' current emails for the sign-in page, and whether their practice passwords still work |
 | `db.py` | Data | The only place that opens a database connection |
-| `chat.py` | Service | Chat: separate practice rooms and one shared members' room (`public.chat_messages`, as `authenticated`, with RLS separating rooms), the limits, and trimming to the latest 100 |
+| `chat.py` | Service | Chat: separate practice rooms and one shared members' room (`public.chat_messages`, as `authenticated`, with RLS separating rooms), the limits, trimming to the latest 100, and the members' room reset |
 | `moderation.py` | Service | The chat's filter: refuses links and email addresses, and common swear words and slurs (also as `sh1t` or `f u c k`), whole words only |
 | `cache.py` | Optional | Redis: a visit counter and a 60-second cache of the announcements |
 | `config.py` | Settings | Reads `.env`, and refuses to start with a missing or placeholder value |
@@ -95,8 +95,9 @@ answer is wrong, look in `board.py`. When the database refuses something, look a
 | `POST /api/profile/password` | signed in | Change your password: `{"current_password", "new_password", "new_password_again"}`. The new one must be 8 characters to 72 bytes and differ from the current one |
 | `PUT /api/profile/avatar-preset` | signed in | Use one of the drawn pictures: `{"preset": "fox"}` (fox, owl, cat, whale, robot, cactus, planet, rocket). For Alice and Bob it's the only kind of picture; an upload answers 403 |
 | `GET` · `PUT` · `DELETE /api/profile/avatar` | signed in | Your picture: get it, replace it (the body is the image, PNG, JPEG or WebP, at most 512 KB; its first bytes must match its type), remove it |
-| `GET /api/chat` | Alice or Bob | The account's chat room: the latest messages, or with `?after=<id>` only newer ones (the page asks every 4 seconds). Each message says `mine: true/false`, never who sent it |
-| `POST /api/chat` | Alice or Bob | Send a message: `{"nickname", "body"}`. Refused with 400 for links, blocked words, more than 300 characters, or sooner than 3 seconds after your last one; 403 for any other account |
+| `GET /api/chat` | signed in | The account's chat room (Alice's, Bob's or the members'): the latest messages, or with `?after=<id>` only newer ones (the page asks every 4 seconds). Each message says `mine: true/false`, never who sent it |
+| `POST /api/chat` | Alice or Bob | Send a message: `{"nickname", "body"}`. Refused with 400 for links, blocked words, more than 300 characters, or sooner than 3 seconds after your last one |
+| `DELETE /api/chat` | registered accounts | Reset the members' room: deletes every message in it, for everyone, and records when (`reset_at` in `GET /api/chat`, so open pages clear their lists). 403 for Alice and Bob |
 | `GET /api/stats` | anyone | The visit count (only with Redis) |
 | `POST /api/slow` | anyone | Testing aid: holds one query open for up to 25 seconds, to show how the page behaves when the database is slow (off on the public site) |
 

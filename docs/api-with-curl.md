@@ -174,17 +174,18 @@ signed-in account (Row Level Security), so guessing numbers gets you nothing.
 
 ---
 
-## 6. The practice chat
+## 6. The chat
 
-The chat is only for Alice and Bob, so sign in as one of them for this part (their passwords are on the sign-in
-card and in `/api/practice-users`):
+Alice and Bob each have a room; every registered account shares the members' room. Sign in as anyone:
 
 ```bash
 curl -b jar.txt $B/api/chat                                                     # the room's messages
 curl -b jar.txt --json '{"nickname":"Curious cat","body":"Hello from curl!"}' $B/api/chat
+curl -b jar.txt -X DELETE $B/api/chat        # registered accounts: delete EVERY message in the members' room
 ```
 
-The same rules apply as on the page: 300 characters, one message every 3 seconds, no links.
+The same rules apply as on the page: 300 characters, one message every 3 seconds, no links. The reset can't be
+undone, and Alice and Bob get `403`: anyone can sign in to their rooms.
 
 ---
 
@@ -244,7 +245,7 @@ nothing more than this.
 | `308` | Use the https address instead | Change `http://` to `https://` |
 | `400` | The request didn't make sense, or came too fast; the `error` says why | Fix what the message names, or wait a few seconds |
 | `401` | `Sign in first.` | Add `-b jar.txt`, or sign in again |
-| `403` | Not allowed for this account | For example, the chat on your own account |
+| `403` | Not allowed for this account | For example, resetting Alice's or Bob's chat room |
 | `404` | That address or id doesn't exist (or isn't yours) | Check the id with `/api/board` |
 | `500` / `503` | The server or database had a problem | Try again in a moment |
 

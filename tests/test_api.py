@@ -672,6 +672,105 @@ def test_member_message_retention_cannot_trim_a_practice_room():
                 conn.execute("DELETE FROM public.chat_messages WHERE sender = %s", [marker])
 
 
+# --- resetting the members' room (database/13_chat_reset.sql) ---------------------------------------------------
+# These tests run against a real database that may be the live one, so a reset is NEVER committed: it runs inside a
+# transaction or savepoint that is always rolled back, and the members' room keeps its real messages.
+
+class RolledBack(Exception):
+    """Raised on purpose to roll a transaction back."""
+
+
+@contextmanager
+def chat_markers(member_id=None):
+    """Two marked messages in Alice's room and, given a member, two in the members' room; deleted again at the end."""
+    marker = f"reset-{uuid.uuid4().hex[:16]}"
+    with website.db.as_owner() as conn:
+        alice_id = conn.execute("SELECT id FROM auth.users WHERE raw_user_meta_data->>'practice' = 'alice'").fetchone()["id"]
+        rooms = ((member_id, "members"), (alice_id, "alice")) if member_id else ((alice_id, "alice"),)
+        for user_id, room in rooms:
+            conn.execute("INSERT INTO public.chat_messages (user_id, sender, nickname, body, room_key) "
+                         "SELECT %s, %s, 'Test', %s, %s FROM generate_series(1, 2)", [user_id, marker, marker, room])
+    try:
+        yield marker
+    finally:
+        with website.db.as_owner() as conn:
+            conn.execute("DELETE FROM public.chat_messages WHERE sender = %s", [marker])
+
+
+def marker_counts(conn, marker) -> dict:
+    return {row["room_key"]: row["n"] for row in conn.execute(
+        "SELECT room_key, count(*) AS n FROM public.chat_messages WHERE sender = %s GROUP BY room_key", [marker],
+    ).fetchall()}
+
+
+def member_id_of(client) -> str:
+    with client.session_transaction() as session:
+        return session["user_id"]
+
+
+def test_member_reset_empties_only_the_members_room():
+    member = website.app.test_client()
+    with new_account(member):
+        answer = member.get("/api/chat").get_json()  # also applies the chat migrations
+        assert answer["room"] == "members" and "reset_at" in answer
+        member_id = member_id_of(member)
+        with chat_markers(member_id) as marker:
+            with pytest.raises(RolledBack):
+                with website.db.as_role("authenticated", member_id) as conn:
+                    removed = conn.execute("SELECT public.chat_reset_room() AS n").fetchone()["n"]
+                    assert removed >= 2
+                    assert conn.execute("SELECT reset_at FROM public.chat_resets").fetchone() is not None
+                    assert conn.execute("SELECT count(*) AS n FROM public.chat_messages").fetchone()["n"] == 0
+                    conn.execute("RESET ROLE")  # back to the owner, who sees every room
+                    assert marker_counts(conn, marker) == {"alice": 2}
+                    by = conn.execute("SELECT reset_by FROM public.chat_resets WHERE room_key = 'members'").fetchone()
+                    assert str(by["reset_by"]) == member_id
+                    raise RolledBack
+            with website.db.as_owner() as conn:
+                assert marker_counts(conn, marker) == {"members": 2, "alice": 2}  # nothing was committed
+                assert not conn.execute(
+                    "SELECT has_column_privilege('authenticated', 'public.chat_resets', 'reset_by', 'SELECT') AS ok"
+                ).fetchone()["ok"]
+
+
+def test_member_reset_route_answers_with_the_count(monkeypatch):
+    real_as_role = website.db.as_role
+
+    @contextmanager
+    def never_committed(role, user_id=None):
+        with real_as_role(role, user_id) as conn:
+            with conn.transaction(force_rollback=True):  # a savepoint that is always rolled back
+                yield conn
+
+    member = website.app.test_client()
+    with new_account(member):
+        assert member.get("/api/chat").status_code == 200
+        with chat_markers(member_id_of(member)) as marker:
+            monkeypatch.setattr(website.db, "as_role", never_committed)
+            answer = member.delete("/api/chat")
+            monkeypatch.setattr(website.db, "as_role", real_as_role)
+            assert answer.status_code == 200, answer.get_json()
+            body = answer.get_json()
+            assert body["room"] == "members" and body["removed"] >= 2 and body["reset_at"]
+            with website.db.as_owner() as conn:
+                assert marker_counts(conn, marker) == {"members": 2, "alice": 2}
+
+
+def test_practice_rooms_and_visitors_cannot_reset(client):
+    assert client.delete("/api/chat").status_code == 401
+    sign_in_as(client, "alice")
+    assert client.get("/api/chat").status_code == 200  # applies the chat migrations
+    alice_id = member_id_of(client)
+    with chat_markers() as marker:
+        refused = client.delete("/api/chat")
+        assert refused.status_code == 403 and "registered accounts" in refused.get_json()["error"]
+        with pytest.raises(website.psycopg.errors.InsufficientPrivilege):  # the database refuses too
+            with website.db.as_role("authenticated", alice_id) as conn:
+                conn.execute("SELECT public.chat_reset_room()")
+        with website.db.as_owner() as conn:
+            assert marker_counts(conn, marker) == {"alice": 2}
+
+
 def test_chat_migrations_are_recorded_and_private(client):
     sign_in_as(client, "alice")
     response = client.get("/api/chat")

@@ -774,8 +774,9 @@ $("slow").addEventListener("click", async () => {
 // seconds (only those after the last one it has), and stops asking while the tab is hidden: no point talking to an
 // empty room. The sidebar folds away to a slim strip; while folded, a badge counts what you missed.
 
+// resetAt: when the server says the room was last emptied (null: never; undefined: not asked yet).
 const chat = { open: false, generation: 0, lastId: 0, timer: null, presenceTimer: null,
-  suffixLength: null, refreshRequested: false, refreshVersion: 0,
+  suffixLength: null, refreshRequested: false, refreshVersion: 0, resetAt: undefined,
   unread: 0, busy: false, request: Promise.resolve(), presenceBusy: false };
 const CHAT_EVERY_MS = 4000;
 const PRESENCE_EVERY_MS = 15000;
@@ -903,10 +904,19 @@ async function readChat() {
   try {
     const answer = await api("GET", `/api/chat?after=${refresh ? 0 : chat.lastId}`);
     if (!chat.open || chat.generation !== generation) return;
-    if (refresh) {
+    // Someone emptied the room since the last check. Every message still on the server is newer than the ones on
+    // screen, so this answer already holds all of them: clear the list and show just those.
+    const wasReset = chat.resetAt !== undefined && answer.reset_at !== chat.resetAt;
+    if (chat.resetAt === undefined) showResetNote(answer.reset_at ? `Last reset ${resetTime(answer.reset_at)}.` : "");
+    else if (wasReset) showResetNote(`A member emptied the room ${resetTime(answer.reset_at)}.`);
+    chat.resetAt = answer.reset_at;
+    if (refresh || wasReset) {
       $("chat-log").replaceChildren();
       chat.lastId = 0;
     }
+    if (wasReset) chat.unread = 0;
+    $("chat-reset").hidden = answer.room !== "members";  // registered accounts only
+    if (answer.room !== "members") showResetConfirm(false);
     chat.suffixLength = answer.suffix_length;
     chat.refreshRequested = chat.refreshVersion !== refreshVersion
       || (!refresh && previousSuffixLength !== null && previousSuffixLength !== answer.suffix_length);
@@ -919,7 +929,7 @@ async function readChat() {
       ? "All signed-up accounts share this room. Alice's and Bob's practice rooms are separate. Your board and profile remain private."
       : `Everyone signed in as ${room} shares this room. The other practice room and the members' room are separate.`;
     $("chat-poll-error").textContent = "";
-    addChatMessages(answer.messages, refresh ? previousId : 0);
+    addChatMessages(answer.messages, refresh && !wasReset ? previousId : 0);
   } catch (error) {
     if (chat.open && chat.generation === generation) $("chat-poll-error").textContent = error.message;
   } finally {
@@ -950,6 +960,10 @@ function startChat(profile) {
   chat.suffixLength = null;
   chat.refreshRequested = false;
   chat.refreshVersion = 0;
+  chat.resetAt = undefined;
+  $("chat-reset").hidden = true;
+  showResetConfirm(false);
+  showResetNote("");
   chat.unread = 0;
   if (!wanted) {
     document.body.classList.remove("chat-folded");
@@ -968,23 +982,69 @@ function startChat(profile) {
   chat.presenceTimer = setInterval(pollPresence, PRESENCE_EVERY_MS);
 }
 
-// The reload button reads the room's kept messages again from the start and redraws the list. It only changes what
-// this browser shows: nothing on the server is deleted or changed.
-async function reloadChat() {
-  const button = $("chat-reload");
-  button.disabled = true;
-  chat.refreshRequested = true;
-  chat.refreshVersion += 1;
+// Reset chat room (registered accounts, members' room only): deletes every message on the server, for everyone.
+// It asks first, with Cancel focused, because nothing brings the messages back. Other open pages notice the new
+// reset time at their next check and clear their lists.
+function resetTime(iso) {
+  return new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
+
+function showResetNote(text, isError = false) {
+  $("chat-reset-note").textContent = text;
+  $("chat-reset-note").classList.toggle("error", isError);
+}
+
+function showResetConfirm(open) {
+  $("chat-reset-confirm").hidden = !open;
+  $("chat-reset-open").setAttribute("aria-expanded", String(open));
+  if (!open) return;
+  const count = $("chat-log").children.length;
+  $("chat-reset-question").firstElementChild.textContent = count
+    ? `Delete all ${count} message${count === 1 ? "" : "s"} in this room, for everyone?`
+    : "Delete every message in this room, for everyone?";
+  showResetNote("");
+  $("chat-reset-no").focus();
+}
+
+async function resetChat() {
+  const generation = chat.generation;
+  let done = false;
+  for (const id of ["chat-reset-yes", "chat-reset-no", "chat-reset-open"]) $(id).disabled = true;
   try {
-    if (chat.busy) await chat.request;  // a check already on its way finishes first
-    await pollChat();
+    while (chat.busy) await chat.request;  // a check already on its way lands first...
+    chat.busy = true;                      // ...and none starts until the room is empty
+    const answer = await api("DELETE", "/api/chat");
+    if (!chat.open || chat.generation !== generation) return;
+    chat.resetAt = answer.reset_at;  // so the next check doesn't mistake this reset for someone else's
+    $("chat-log").replaceChildren();
+    chat.unread = 0;
+    showUnread();
+    showResetConfirm(false);
+    showResetNote(`You emptied the room ${resetTime(answer.reset_at)}: ${answer.removed} `
+      + `message${answer.removed === 1 ? "" : "s"} deleted.`);
+    done = true;
+  } catch (error) {
+    if (chat.open && chat.generation === generation) showResetNote(error.message, true);
   } finally {
-    button.disabled = false;
+    if (chat.generation === generation) chat.busy = false;
+    for (const id of ["chat-reset-yes", "chat-reset-no", "chat-reset-open"]) $(id).disabled = false;
+    if (done) $("chat-reset-open").focus();  // the confirmation is gone: keep keyboard users where they were
   }
 }
 
+$("chat-reset-open").addEventListener("click", () => showResetConfirm($("chat-reset-confirm").hidden));
+$("chat-reset-no").addEventListener("click", () => {
+  showResetConfirm(false);
+  $("chat-reset-open").focus();
+});
+$("chat-reset-confirm").addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  showResetConfirm(false);
+  $("chat-reset-open").focus();
+});
+$("chat-reset-yes").addEventListener("click", resetChat);
+
 $("chat-toggle").addEventListener("click", () => setChatFolded(!chatFolded()));
-$("chat-reload").addEventListener("click", reloadChat);
 window.addEventListener("scroll", placeChat, { passive: true });
 window.addEventListener("resize", placeChat);
 document.addEventListener("visibilitychange", () => {
