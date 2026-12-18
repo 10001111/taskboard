@@ -5,8 +5,8 @@ Copyright (c) 2026 10001111. All rights reserved.
 Taskboard, including its source code, database scripts, documentation, design, images and name (the
 "Software"), is proprietary and is owned by the copyright holder, 10001111.
 
-Being able to see the Software (for example, because you were invited to its GitHub repository) does not give
-anyone a license or any other right to it. Without the copyright holder's prior written permission, you may not:
+Being able to see the Software (for example, because its GitHub repository is public) does not give anyone a
+license or any other right to it. Without the copyright holder's prior written permission, you may not:
 
   - copy, reproduce or mirror the Software, in whole or in part, except as stated below;
   - modify it, translate it or make works based on it;
@@ -16,8 +16,8 @@ anyone a license or any other right to it. Without the copyright holder's prior 
   - present it, or anything made from it, as your own work, or use its name, look or design in a way that makes
     people think a copy or imitation comes from, or is approved by, the copyright holder.
 
-If the repository is ever made public, the only exception is what GitHub's Terms of Service require of every
-public repository: GitHub users may view it on GitHub and fork it on GitHub. Such a fork stays under these same
+The repository is public. The only exception is what GitHub's Terms of Service require of every public
+repository: GitHub users may view it on GitHub and fork it on GitHub. Such a fork stays under these same
 terms: it gives no right to use, change, publish or run the Software outside GitHub.
 
 The official source is https://github.com/10001111. A copy found anywhere else, or a website that looks like
