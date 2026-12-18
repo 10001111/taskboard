@@ -249,9 +249,10 @@ copy-report table (`14_copy_sightings.sql`) is applied when the first report arr
 
 ## Copyright and license
 
-Copyright (c) 2026 10001111. **All rights reserved.** This is not open-source software, and its repository is
-private. Being able to see the code gives no right to copy, change, republish or run it as a public website, or to
-pass it off as someone else's. See [LICENSE](LICENSE).
+Copyright (c) 2026 10001111. **All rights reserved.** This is not open-source software, even though its repository
+is public. Being able to see the code gives no right to copy, change, republish or run it as a public website, or to
+pass it off as someone else's. GitHub's terms let anyone view the repository and fork it on GitHub, and nothing
+more: a fork stays under the same terms. See [LICENSE](LICENSE).
 
 **Official source:** https://github.com/10001111. Every file carries the copyright line, and the website's footer
 shows it. A copy elsewhere, or a look-alike website, is not from the author: please report it by opening an issue.
