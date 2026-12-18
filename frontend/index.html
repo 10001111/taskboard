@@ -275,6 +275,8 @@
 
       <!-- Tab 1: the conversation fills the sidebar; the prompt bar stays at the bottom, below the messages. -->
       <div id="chat-room" class="chat-room" role="tabpanel" aria-labelledby="chat-tab-room">
+        <!-- Alice's and Bob's rooms: when the list next reloads (Monday 00:00 UTC). Nothing is deleted. -->
+        <p id="chat-refresh" class="chat-refresh" hidden>Weekly chat refresh: calculating...</p>
         <!-- Registered accounts only: empty the members' room for everyone. Hidden in Alice's and Bob's rooms. -->
         <div id="chat-reset" class="chat-reset" hidden>
           <button type="button" id="chat-reset-open" class="chat-reset-open" aria-expanded="false"
@@ -351,6 +353,8 @@
           <li><strong>Short messages:</strong> at most 300 characters. Short messages keep a busy room readable.</li>
           <li><strong>One message every 3 seconds.</strong> Give others a chance to answer.</li>
           <li><strong>Only the latest 100 messages stay.</strong> A chat is a conversation, not an archive.</li>
+          <li><strong>Weekly refresh in Alice's and Bob's rooms:</strong> the conversation reloads each Monday at
+            00:00 UTC without deleting messages.</li>
           <li><strong>Members can reset their room.</strong> In the members' room, any registered account can delete
             every message at once with Reset chat room. Alice's and Bob's rooms can't be reset: anyone can sign in
             to them.</li>

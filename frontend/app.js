@@ -775,12 +775,37 @@ $("slow").addEventListener("click", async () => {
 // empty room. The sidebar folds away to a slim strip; while folded, a badge counts what you missed.
 
 // resetAt: when the server says the room was last emptied (null: never; undefined: not asked yet).
-const chat = { open: false, generation: 0, lastId: 0, timer: null, presenceTimer: null,
-  suffixLength: null, refreshRequested: false, refreshVersion: 0, resetAt: undefined,
+// room: "alice", "bob" or "members", from the last answer (null: not asked yet). week: the week of the last check.
+const chat = { open: false, generation: 0, lastId: 0, timer: null, presenceTimer: null, refreshTimer: null,
+  suffixLength: null, refreshRequested: false, refreshVersion: 0, resetAt: undefined, room: null, week: null,
   unread: 0, busy: false, request: Promise.resolve(), presenceBusy: false };
 const CHAT_EVERY_MS = 4000;
 const PRESENCE_EVERY_MS = 15000;
 const CHAT_ACTIVITY_KEY = "taskboard.chatActivity";
+const DAY_MS = 86400000;
+const WEEK_MS = 7 * DAY_MS;
+
+// Alice's and Bob's rooms reload their list each Monday at 00:00 UTC. Nothing is deleted: the page just reads the
+// room's kept messages again. (The members' room has Reset chat room instead.)
+function chatWeek() {
+  return Math.floor((Date.now() + 3 * DAY_MS) / WEEK_MS);  // 1 January 1970 was a Thursday: weeks start on Monday
+}
+
+function weeklyRoom() {
+  return chat.room !== null && chat.room !== "members";
+}
+
+function updateChatRefresh() {
+  $("chat-refresh").hidden = !weeklyRoom();
+  if (!weeklyRoom()) return;
+  const left = Math.max(0, (chatWeek() + 1) * WEEK_MS - 3 * DAY_MS - Date.now());
+  const seconds = Math.floor(left / 1000);
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor(seconds % 86400 / 3600);
+  const minutes = Math.floor(seconds % 3600 / 60);
+  $("chat-refresh").textContent = `Weekly refresh in ${days}d ${hours}h ${minutes}m ${seconds % 60}s (Monday UTC)`;
+  if (chat.week !== null && chat.week !== chatWeek()) pollChat();
+}
 
 function recordChatActivity() {
   if (!chat.open) return;
@@ -896,7 +921,8 @@ function pollChat() {
 
 async function readChat() {
   const generation = chat.generation;
-  const refresh = chat.refreshRequested;
+  const week = chatWeek();
+  const refresh = chat.refreshRequested || (weeklyRoom() && chat.week !== null && chat.week !== week);
   const refreshVersion = chat.refreshVersion;
   const previousSuffixLength = chat.suffixLength;
   const previousId = chat.lastId;
@@ -915,7 +941,10 @@ async function readChat() {
       chat.lastId = 0;
     }
     if (wasReset) chat.unread = 0;
-    $("chat-reset").hidden = answer.room !== "members";  // registered accounts only
+    chat.week = week;
+    chat.room = answer.room;
+    updateChatRefresh();                                 // the weekly countdown: Alice's and Bob's rooms
+    $("chat-reset").hidden = answer.room !== "members";  // Reset chat room: registered accounts only
     if (answer.room !== "members") showResetConfirm(false);
     chat.suffixLength = answer.suffix_length;
     chat.refreshRequested = chat.refreshVersion !== refreshVersion
@@ -948,6 +977,7 @@ function startChat(profile) {
   document.body.classList.toggle("has-chat", wanted);
   clearInterval(chat.timer);
   clearInterval(chat.presenceTimer);
+  clearInterval(chat.refreshTimer);
   $("chat-log").replaceChildren();
   $("chat-visitors").replaceChildren();
   $("chat-online-count").textContent = "Online visitors: unknown";
@@ -961,6 +991,9 @@ function startChat(profile) {
   chat.refreshRequested = false;
   chat.refreshVersion = 0;
   chat.resetAt = undefined;
+  chat.room = null;
+  chat.week = null;
+  $("chat-refresh").hidden = true;
   $("chat-reset").hidden = true;
   showResetConfirm(false);
   showResetNote("");
@@ -980,6 +1013,7 @@ function startChat(profile) {
   pollPresence();
   chat.timer = setInterval(pollChat, CHAT_EVERY_MS);
   chat.presenceTimer = setInterval(pollPresence, PRESENCE_EVERY_MS);
+  chat.refreshTimer = setInterval(updateChatRefresh, 1000);
 }
 
 // Reset chat room (registered accounts, members' room only): deletes every message on the server, for everyone.

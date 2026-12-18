@@ -296,7 +296,8 @@ html[data-theme="dark"] .eyebrow { color: #7fd1a0; }
 .chat-nick { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; font-weight: 600; color: var(--muted); }
 .chat-nick span { flex: 0 0 auto; }
 .chat-nick .input { flex: 1 1 auto; min-width: 0; min-height: 36px; padding: 6px 10px; }
-.chat-nick-help { margin: 0; color: var(--muted); font-size: 0.75rem; overflow-wrap: anywhere; }
+.chat-nick-help, .chat-refresh { margin: 0; color: var(--muted); font-size: 0.75rem; overflow-wrap: anywhere; }
+.chat-refresh { padding: 6px 16px; }
 /* Reset chat room (members' room only): a quiet button, then a red confirmation before anything is deleted. */
 .chat-reset { flex: 0 0 auto; display: grid; gap: 6px; justify-items: start; padding: 8px 16px 0; }
 .chat-reset[hidden], .chat-reset-confirm[hidden] { display: none; }

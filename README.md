@@ -36,7 +36,8 @@ accounts let you explore the website; do not put sensitive personal information 
    in the field at the top, then type in the prompt bar at the bottom: Enter sends, Shift+Enter starts a new line.
    The site adds a suffix to your chosen name that is unique across all rooms: four characters, expanding to six
    when at least 50 visitors are connected to your room. Use the emoji picker in the prompt bar. In the members' room, **Reset chat room** deletes
-   every message for everyone, after you confirm; it can't be undone. Alice's and Bob's rooms can't be reset.
+   every message for everyone, after you confirm; it can't be undone. Alice's and Bob's rooms can't be reset;
+   instead a countdown shows when their conversation reloads each Monday at 00:00 UTC (the refresh deletes nothing).
    The **Rules & info** tab explains who is in the room, the roles (everyone is equal; the filter is the referee)
    and each rule with its reason. The sidebar counts connected browser sessions (including AFK), not necessarily
    different people; open the count in Chat to see visitors' Online, AFK and Offline statuses. AFK means five
